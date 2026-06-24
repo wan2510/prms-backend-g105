@@ -1,33 +1,25 @@
 package com.g105.prms_backend.config;
-
 import java.util.List;
 
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
-import com.g105.prms_backend.repository.UserRepository;
-
+import com.g105.prms_backend.repository.UserAccountRepository;
 @Service
 public class CustomUserDetailsService implements UserDetailsService {
-
-    private final UserRepository userRepository;
-
-    public CustomUserDetailsService(UserRepository userRepository) {
-        this.userRepository = userRepository;
-    }
-
+    private final UserAccountRepository repo;
+    public CustomUserDetailsService(UserAccountRepository repo) { this.repo = repo; }
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        var user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
-
-        return org.springframework.security.core.userdetails.User
-                .withUsername(user.getUsername())
-                .password(user.getPassword())
-                .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())))
-                .build();
+        var u = repo.findByUsernameAndDeletedFalse(username)
+            .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+        return User.withUsername(u.getUsername())
+            .password(u.getPasswordHash())
+            .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + u.getRole())))
+            .build();
     }
 }
