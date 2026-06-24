@@ -1,0 +1,264 @@
+package com.g105.prms_backend.service;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.g105.prms_backend.dto.conflict.AllocationAnalysisDto;
+import com.g105.prms_backend.dto.conflict.CloseConflictRequest;
+import com.g105.prms_backend.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.dto.conflict.ProposalDto;
+import com.g105.prms_backend.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.entity.ConflictCase;
+import com.g105.prms_backend.entity.ResolutionProposal;
+import com.g105.prms_backend.entity.StaffMember;
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.repository.AssignmentRepository;
+import com.g105.prms_backend.repository.ConflictCaseRepository;
+import com.g105.prms_backend.repository.ResolutionProposalRepository;
+import com.g105.prms_backend.repository.StaffMemberRepository;
+import com.g105.prms_backend.repository.UserAccountRepository;
+
+import lombok.RequiredArgsConstructor;
+
+@Service @RequiredArgsConstructor
+public class ConflictService {
+
+    private final ConflictCaseRepository conflictRepo;
+    private final ResolutionProposalRepository proposalRepo;
+    private final AssignmentRepository assignmentRepo;
+    private final StaffMemberRepository staffRepo;
+    private final UserAccountRepository userRepo;
+
+    // ── Helpers ────────────────────────────────────────────────────
+    private StaffMember currentStaff() {
+        String username = SecurityContextHolder.getContext().getAuthentication().getName();
+        var ua = userRepo.findByUsernameAndDeletedFalse(username)
+            .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
+        return ua.getStaff();
+    }
+    private String currentRole() {
+        return SecurityContextHolder.getContext().getAuthentication()
+            .getAuthorities().iterator().next().getAuthority().replace("ROLE_","");
+    }
+    // Map DB status (PascalCase) ↔ frontend status (UPPER_CASE)
+    private String toFe(String s) {
+        return switch (s) {
+            case "Open"      -> "OPEN";
+            case "InReview"  -> "IN_REVIEW";
+            case "Resolved"  -> "RESOLVED";
+            case "Escalated" -> "ESCALATED";
+            case "Closed"    -> "CLOSED";
+            default          -> s.toUpperCase();
+        };
+    }
+    private String toDb(String s) {
+        return switch (s) {
+            case "OPEN"      -> "Open";
+            case "IN_REVIEW" -> "InReview";
+            case "RESOLVED"  -> "Resolved";
+            case "ESCALATED" -> "Escalated";
+            case "CLOSED"    -> "Closed";
+            default          -> s;
+        };
+    }
+    // Map DB optionType ↔ frontend resolutionType
+    private String optionToFe(String o) {
+        return switch (o) {
+            case "Reassign"        -> "SUBSTITUTE_STAFF";
+            case "SplitAllocation" -> "REBALANCE_ALLOCATION";
+            case "DeferProject"    -> "ADJUST_TIMELINE";
+            case "HireExternal"    -> "INITIATE_TRAINING";
+            default                -> o.toUpperCase();
+        };
+    }
+    private String feToOption(String f) {
+        return switch (f) {
+            case "SUBSTITUTE_STAFF"     -> "Reassign";
+            case "REBALANCE_ALLOCATION" -> "SplitAllocation";
+            case "ADJUST_TIMELINE"      -> "DeferProject";
+            case "INITIATE_TRAINING"    -> "HireExternal";
+            default                     -> "Other";
+        };
+    }
+    private String proposalStatusFe(String s) {
+        return switch (s) {
+            case "Pending"    -> "PENDING";
+            case "Accepted"   -> "ACCEPTED";
+            case "Rejected"   -> "REJECTED";
+            case "Superseded" -> "SUPERSEDED";
+            default -> s.toUpperCase();
+        };
+    }
+    private String computeSeverity(BigDecimal alloc) {
+        if (alloc == null) return "LOW";
+        int v = alloc.intValue();
+        if (v >= 120) return "HIGH";
+        if (v >= 100) return "MEDIUM";
+        return "LOW";
+    }
+    private List<String> involvedProjects(UUID staffId) {
+        return assignmentRepo.findActiveByStaff(staffId).stream()
+            .map(a -> a.getProject().getProjectName())
+            .distinct().collect(Collectors.toList());
+    }
+    private ConflictCaseDto toDto(ConflictCase c) {
+        BigDecimal alloc = assignmentRepo.sumAllocationByStaff(c.getStaff().getStaffId());
+        List<ProposalDto> proposals = proposalRepo
+            .findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(c.getConflictCaseId())
+            .stream().map(p -> ProposalDto.builder()
+                .proposalId(p.getProposalId())
+                .resolutionType(optionToFe(p.getOptionType()))
+                .description(p.getDescription())
+                .status(proposalStatusFe(p.getResponseStatus()))
+                .proposedAt(p.getCreatedAt())
+                .counterComment(null) // counter stored in description on REJECTED
+                .build()).collect(Collectors.toList());
+        return ConflictCaseDto.builder()
+            .caseId(c.getConflictCaseId())
+            .affectedStaffName(c.getStaff().getFullName())
+            .affectedStaffId(c.getStaff().getStaffId())
+            .conflictType(c.getConflictType().equals("OverAllocation") ? "OVER_ALLOCATION" : c.getConflictType().toUpperCase())
+            .involvedProjects(involvedProjects(c.getStaff().getStaffId()))
+            .severity(computeSeverity(alloc))
+            .status(toFe(c.getStatus()))
+            .detectedAt(c.getDetectedAt())
+            .rmAnalysis(c.getDescription())
+            .currentAllocationPercent(alloc)
+            .proposals(proposals)
+            .build();
+    }
+
+    // ── UC-15: List ────────────────────────────────────────────────
+    public List<ConflictCaseDto> list(String status) {
+        String role = currentRole();
+        List<ConflictCase> cases;
+        if ("RESOURCE_MANAGER".equals(role)) {
+            cases = status != null && !status.isBlank()
+                ? conflictRepo.findByStatusOrderByDetectedAtDesc(toDb(status))
+                : conflictRepo.findAllByOrderByDetectedAtDesc();
+        } else if ("PROJECT_MANAGER".equals(role)) {
+            cases = conflictRepo.findByPmStaffId(currentStaff().getStaffId());
+        } else if ("TEAM_LEAD".equals(role)) {
+            cases = conflictRepo.findByTeamLeadStaffId(currentStaff().getStaffId());
+        } else {
+            cases = Collections.emptyList();
+        }
+        return cases.stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    // ── UC-15: Detail ──────────────────────────────────────────────
+    public ConflictCaseDto detail(UUID caseId) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Conflict case not found", HttpStatus.NOT_FOUND));
+        String role = currentRole();
+        if ("PROJECT_MANAGER".equals(role)) {
+            boolean related = assignmentRepo.findActiveByStaff(c.getStaff().getStaffId())
+                .stream().anyMatch(a -> a.getProject().getOwnerPm().getStaffId()
+                    .equals(currentStaff().getStaffId()));
+            if (!related) throw new AppException("Access denied", HttpStatus.FORBIDDEN);
+        }
+        return toDto(c);
+    }
+
+    // ── UC-16: Analyse OPEN→IN_REVIEW ─────────────────────────────
+    @Transactional
+    public void analyse(UUID caseId) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+        if (!"Open".equals(c.getStatus()))
+            throw new AppException("Case is not OPEN", HttpStatus.BAD_REQUEST);
+        c.setStatus("InReview");
+        c.setUpdatedAt(OffsetDateTime.now());
+        c.setUpdatedBy(currentStaff().getStaffId());
+        conflictRepo.save(c);
+    }
+
+    // ── UC-16: Allocation analysis ─────────────────────────────────
+    public AllocationAnalysisDto analysis(UUID staffId) {
+        BigDecimal total = assignmentRepo.sumAllocationByStaff(staffId);
+        List<AllocationAnalysisDto.AssignmentSummary> sums =
+            assignmentRepo.findActiveByStaff(staffId).stream()
+            .map(a -> AllocationAnalysisDto.AssignmentSummary.builder()
+                .assignmentId(a.getAssignmentId())
+                .projectName(a.getProject().getProjectName())
+                .startDate(a.getStartDate()).endDate(a.getEndDate())
+                .allocationPercent(a.getAllocationPercent())
+                .status(a.getStatus())
+                .build()).collect(Collectors.toList());
+        return AllocationAnalysisDto.builder().totalAllocation(total).assignments(sums).build();
+    }
+
+    // ── UC-17: Propose resolution ──────────────────────────────────
+    @Transactional
+    public void propose(UUID caseId, ProposeResolutionRequest req) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+        if (!"InReview".equals(c.getStatus()))
+            throw new AppException("Case must be IN_REVIEW to propose", HttpStatus.BAD_REQUEST);
+        // Supersede pending proposals
+        proposalRepo.findByConflictCase_ConflictCaseIdAndResponseStatus(caseId, "Pending")
+            .forEach(p -> { p.setResponseStatus("Superseded"); proposalRepo.save(p); });
+        var proposal = ResolutionProposal.builder()
+            .proposalId(UUID.randomUUID())
+            .conflictCase(c)
+            .proposedBy(currentStaff())
+            .optionType(feToOption(req.getResolutionType()))
+            .description(req.getDescription())
+            .responseStatus("Pending")
+            .build();
+        proposalRepo.save(proposal);
+    }
+
+    // ── UC-18: Respond ─────────────────────────────────────────────
+    @Transactional
+    public void respond(UUID caseId, UUID proposalId, RespondProposalRequest req) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+        if ("Escalated".equals(c.getStatus()))
+            throw new AppException("Case has been escalated, responses are locked", HttpStatus.CONFLICT);
+        var p = proposalRepo.findById(proposalId)
+            .orElseThrow(() -> new AppException("Proposal not found", HttpStatus.NOT_FOUND));
+        if (!"Pending".equals(p.getResponseStatus()))
+            throw new AppException("Proposal is no longer pending", HttpStatus.BAD_REQUEST);
+        if ("ACCEPT".equals(req.getAction())) {
+            p.setResponseStatus("Accepted");
+        } else {
+            p.setResponseStatus("Rejected");
+            p.setDescription(p.getDescription() + "\n[Counter]: " + req.getCounterComment());
+        }
+        p.setRespondedAt(OffsetDateTime.now());
+        p.setRespondedBy(currentStaff().getStaffId());
+        proposalRepo.save(p);
+    }
+
+    // ── UC-19: Close ───────────────────────────────────────────────
+    @Transactional
+    public void close(UUID caseId, CloseConflictRequest req) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+        if (!"RESOLVE".equals(req.getAction()) && !"ESCALATE".equals(req.getAction()))
+            throw new AppException("Invalid action", HttpStatus.BAD_REQUEST);
+        if ("RESOLVE".equals(req.getAction())) {
+            boolean hasPending = !proposalRepo
+                .findByConflictCase_ConflictCaseIdAndResponseStatus(caseId, "Pending").isEmpty();
+            if (hasPending && !req.isForce())
+                throw new AppException("Not all parties have accepted the proposal", HttpStatus.CONFLICT);
+            c.setStatus("Resolved");
+        } else {
+            c.setStatus("Escalated");
+        }
+        c.setUpdatedAt(OffsetDateTime.now());
+        c.setUpdatedBy(currentStaff().getStaffId());
+        conflictRepo.save(c);
+    }
+}
