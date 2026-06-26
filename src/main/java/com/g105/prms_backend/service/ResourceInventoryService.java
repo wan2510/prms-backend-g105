@@ -1,0 +1,158 @@
+package com.g105.prms_backend.service;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.g105.prms_backend.dto.resource.PaginatedResourceResponse;
+import com.g105.prms_backend.dto.resource.ResourceDetailDto;
+import com.g105.prms_backend.dto.resource.ResourceInventoryDto;
+import com.g105.prms_backend.dto.resource.UpdateResourceRequest;
+import com.g105.prms_backend.entity.StaffMember;
+import com.g105.prms_backend.repository.AssignmentRepository;
+import com.g105.prms_backend.repository.StaffMemberRepository;
+import com.g105.prms_backend.repository.UserAccountRepository;
+
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+public class ResourceInventoryService {
+
+    private final StaffMemberRepository staffRepo;
+    private final AssignmentRepository assignmentRepo;
+    private final UserAccountRepository userRepo;
+
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-DD");
+
+    public PaginatedResourceResponse getResources(String search, String status, String skill, String department, int page, int size) {
+        List<StaffMember> allStaff = staffRepo.findAll();
+
+        // Chuyển đổi và tính toán dữ liệu
+        List<ResourceInventoryDto> dtos = allStaff.stream().map(staff -> {
+            BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
+            int allocVal = (alloc != null) ? alloc.intValue() : 0;
+
+            // Xác định trạng thái dựa trên % allocation thực tế
+            String calculatedStatus = "available";
+            if (allocVal > 100) calculatedStatus = "over";
+            else if (allocVal > 0) calculatedStatus = "allocated";
+            
+            // Giả lập trạng thái nghỉ phép nếu trạng thái nhân sự trong DB là OnLeave
+            if ("OnLeave".equalsIgnoreCase(staff.getStatus())) {
+                calculatedStatus = "on_leave";
+            }
+
+            // Lấy email từ UserAccount liên kết
+            String email = userRepo.findAll().stream()
+                .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
+                .map(com.g105.prms_backend.entity.UserAccount::getEmail)
+                .findFirst().orElse("");
+
+            // Danh sách kỹ năng mẫu (Hoặc kết nối từ bảng Staff_Skillset nếu có)
+            List<String> dummySkills = List.of("Java", "Spring Boot", "React", "SQL");
+
+            return ResourceInventoryDto.builder()
+                .id(staff.getStaffId())
+                .name(staff.getFullName())
+                .email(email)
+                .department(staff.getTeam() != null ? staff.getTeam().getTeamName() : "Chưa gán Team")
+                .level("Middle") // Default stub
+                .skills(dummySkills)
+                .allocationPercent(allocVal)
+                .status(calculatedStatus)
+                .build();
+        }).collect(Collectors.toList());
+
+        // Thực hiện lọc (Filter) dữ liệu trên bộ nhớ phù hợp với yêu cầu Frontend
+        if (search != null && !search.isBlank()) {
+            String lowerSearch = search.toLowerCase();
+            dtos = dtos.stream().filter(r -> r.getName().toLowerCase().contains(lowerSearch) || r.getEmail().toLowerCase().contains(lowerSearch)).collect(Collectors.toList());
+        }
+        if (status != null && !status.isBlank()) {
+            dtos = dtos.stream().filter(r -> r.getStatus().equalsIgnoreCase(status)).collect(Collectors.toList());
+        }
+        if (department != null && !department.isBlank()) {
+            dtos = dtos.stream().filter(r -> r.getDepartment().equalsIgnoreCase(department)).collect(Collectors.toList());
+        }
+
+        int total = dtos.size();
+        // Xử lý cắt danh sách phân trang (Pagination)
+        int fromIndex = (page - 1) * size;
+        if (fromIndex >= total) {
+            return PaginatedResourceResponse.builder().content(Collections.emptyList()).totalElements(total).build();
+        }
+        int toIndex = Math.min(fromIndex + size, total);
+        List<ResourceInventoryDto> pagedContent = dtos.subList(fromIndex, toIndex);
+
+        return PaginatedResourceResponse.builder()
+                .content(pagedContent)
+                .totalElements(total)
+                .build();
+    }
+
+    public ResourceDetailDto getResourceDetail(UUID id) {
+        StaffMember staff = staffRepo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+
+        BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
+        int allocVal = (alloc != null) ? alloc.intValue() : 0;
+
+        String calculatedStatus = allocVal > 100 ? "over" : (allocVal > 0 ? "allocated" : "available");
+        
+        String email = userRepo.findAll().stream()
+                .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
+                .map(com.g105.prms_backend.entity.UserAccount::getEmail)
+                .findFirst().orElse("");
+
+        // Lấy danh sách phân công dự án thực tế hiện tại
+        List<ResourceDetailDto.CurrentAssignmentSummary> activeAssigns = assignmentRepo.findActiveByStaff(staff.getStaffId()).stream()
+                .map(a -> ResourceDetailDto.CurrentAssignmentSummary.builder()
+                        .assignmentId(a.getAssignmentId())
+                        .projectName(a.getProject().getProjectName())
+                        .startDate(a.getStartDate() != null ? a.getStartDate().format(DATE_FORMATTER) : "")
+                        .endDate(a.getEndDate() != null ? a.getEndDate().format(DATE_FORMATTER) : "")
+                        .allocationPercent(a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
+                        .role("Developer")
+                        .build())
+                .collect(Collectors.toList());
+
+        return ResourceDetailDto.builder()
+                .id(staff.getStaffId())
+                .name(staff.getFullName())
+                .email(email)
+                .department(staff.getTeam() != null ? staff.getTeam().getTeamName() : "Chưa gán")
+                .level("Middle")
+                .allocationPercent(allocVal)
+                .status(calculatedStatus)
+                .skills(List.of("Java", "Spring Boot", "React"))
+                .note("Nhân sự có hiệu suất làm việc ổn định, nắm bắt nghiệp vụ nhanh.")
+                .currentAssignments(activeAssigns)
+                .build();
+    }
+
+    @Transactional
+    public void updateResource(UUID id, UpdateResourceRequest req) {
+        StaffMember staff = staffRepo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+        
+        // Cập nhật thông tin bổ sung (Có thể mở rộng ghi log hoặc lưu vào ResourceProfile)
+        staff.setUpdatedAt(OffsetDateTime.now());
+        staffRepo.save(staff);
+    }
+
+    public List<String> getSkills() {
+        return List.of("Java", "Spring Boot", "React", "Angular", "Flutter", "Python", "Golang", "AWS", "Docker");
+    }
+
+    public List<String> getDepartments() {
+        return List.of("Team Alpha", "Team Beta", "Phòng R&D", "Phòng Giải pháp Doanh nghiệp");
+    }
+}
