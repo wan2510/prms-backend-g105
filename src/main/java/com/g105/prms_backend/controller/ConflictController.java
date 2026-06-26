@@ -1,15 +1,37 @@
 package com.g105.prms_backend.controller;
-import com.g105.prms_backend.dto.conflict.*;
-import com.g105.prms_backend.service.ConflictService;
-import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+
 import java.util.List;
 import java.util.UUID;
-@RestController @RequestMapping("/api/conflicts") @RequiredArgsConstructor
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.g105.prms_backend.dto.conflict.AllocationAnalysisDto;
+import com.g105.prms_backend.dto.conflict.CloseConflictRequest;
+import com.g105.prms_backend.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.dto.conflict.DashboardStatsDto;
+import com.g105.prms_backend.dto.conflict.PendingReportDto;
+import com.g105.prms_backend.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.dto.conflict.ResourcePoolDto;
+import com.g105.prms_backend.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.service.ConflictService;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+@RestController 
+@RequestMapping("/api/conflicts") 
+@RequiredArgsConstructor
 public class ConflictController {
+    
     private final ConflictService svc;
 
     @GetMapping
@@ -17,36 +39,73 @@ public class ConflictController {
     public List<ConflictCaseDto> list(@RequestParam(required=false) String status) {
         return svc.list(status);
     }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD')")
-    public ConflictCaseDto detail(@PathVariable UUID id) { return svc.detail(id); }
+    public ConflictCaseDto detail(@PathVariable UUID id) { 
+        return svc.detail(id); 
+    }
 
     @PostMapping("/{id}/analyse")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public ResponseEntity<Void> analyse(@PathVariable UUID id) {
-        svc.analyse(id); return ResponseEntity.ok().build();
+        svc.analyse(id); 
+        return ResponseEntity.ok().build();
     }
+
     @GetMapping("/analysis/staff/{staffId}")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public AllocationAnalysisDto analysis(@PathVariable UUID staffId) {
         return svc.analysis(staffId);
     }
+
     @PostMapping("/{id}/proposals")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public ResponseEntity<Void> propose(@PathVariable UUID id,
                                         @Valid @RequestBody ProposeResolutionRequest req) {
-        svc.propose(id, req); return ResponseEntity.ok().build();
+        svc.propose(id, req); 
+        return ResponseEntity.ok().build();
     }
+
     @PatchMapping("/{caseId}/proposals/{proposalId}/respond")
     @PreAuthorize("hasAnyRole('PROJECT_MANAGER','TEAM_LEAD')")
     public ResponseEntity<Void> respond(@PathVariable UUID caseId, @PathVariable UUID proposalId,
                                         @Valid @RequestBody RespondProposalRequest req) {
-        svc.respond(caseId, proposalId, req); return ResponseEntity.ok().build();
+        svc.respond(caseId, proposalId, req); 
+        return ResponseEntity.ok().build();
     }
+
     @PostMapping("/{id}/close")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public ResponseEntity<Void> close(@PathVariable UUID id,
                                       @Valid @RequestBody CloseConflictRequest req) {
-        svc.close(id, req); return ResponseEntity.ok().build();
+        svc.close(id, req); 
+        return ResponseEntity.ok().build();
+    }
+
+    // ── BỔ SUNG 4 ENDPOINTS CHO DASHBOARD CỦA RM ĐỂ FIX LỖI 404 / NO RESOURCE FOUND ──
+
+    @GetMapping("/dashboard/stats")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public DashboardStatsDto getDashboardStats() {
+        return svc.getDashboardStats();
+    }
+
+    @GetMapping("/dashboard/resource-pool")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public List<ResourcePoolDto> getDashboardResourcePool() {
+        return svc.getDashboardResourcePool();
+    }
+
+    @GetMapping("/dashboard/recent-conflicts")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public List<ConflictCaseDto> getDashboardRecentConflicts() {
+        return svc.getDashboardRecentConflicts();
+    }
+
+    @GetMapping("/dashboard/pending-reports")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public List<PendingReportDto> getDashboardPendingReports() {
+        return svc.getDashboardPendingReports();
     }
 }

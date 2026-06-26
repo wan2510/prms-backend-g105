@@ -15,8 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.g105.prms_backend.dto.conflict.AllocationAnalysisDto;
 import com.g105.prms_backend.dto.conflict.CloseConflictRequest;
 import com.g105.prms_backend.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.dto.conflict.DashboardStatsDto;
+import com.g105.prms_backend.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.dto.conflict.ProposalDto;
 import com.g105.prms_backend.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.entity.ConflictCase;
 import com.g105.prms_backend.entity.ResolutionProposal;
@@ -138,7 +141,7 @@ public class ConflictService {
             .build();
     }
 
-    // ── UC-15: List ────────────────────────────────────────────────
+    // ── List ────────────────────────────────────────────────
     public List<ConflictCaseDto> list(String status) {
         String role = currentRole();
         List<ConflictCase> cases;
@@ -156,7 +159,7 @@ public class ConflictService {
         return cases.stream().map(this::toDto).collect(Collectors.toList());
     }
 
-    // ── UC-15: Detail ──────────────────────────────────────────────
+    // ── Detail ──────────────────────────────────────────────
     public ConflictCaseDto detail(UUID caseId) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Conflict case not found", HttpStatus.NOT_FOUND));
@@ -170,7 +173,7 @@ public class ConflictService {
         return toDto(c);
     }
 
-    // ── UC-16: Analyse OPEN→IN_REVIEW ─────────────────────────────
+    // ── Analyse OPEN→IN_REVIEW ─────────────────────────────
     @Transactional
     public void analyse(UUID caseId) {
         var c = conflictRepo.findById(caseId)
@@ -183,7 +186,7 @@ public class ConflictService {
         conflictRepo.save(c);
     }
 
-    // ── UC-16: Allocation analysis ─────────────────────────────────
+    // ── Allocation analysis ─────────────────────────────────
     public AllocationAnalysisDto analysis(UUID staffId) {
         BigDecimal total = assignmentRepo.sumAllocationByStaff(staffId);
         List<AllocationAnalysisDto.AssignmentSummary> sums =
@@ -198,7 +201,7 @@ public class ConflictService {
         return AllocationAnalysisDto.builder().totalAllocation(total).assignments(sums).build();
     }
 
-    // ── UC-17: Propose resolution ──────────────────────────────────
+    // ── Propose resolution ──────────────────────────────────
     @Transactional
     public void propose(UUID caseId, ProposeResolutionRequest req) {
         var c = conflictRepo.findById(caseId)
@@ -219,7 +222,7 @@ public class ConflictService {
         proposalRepo.save(proposal);
     }
 
-    // ── UC-18: Respond ─────────────────────────────────────────────
+    // ── Respond ─────────────────────────────────────────────
     @Transactional
     public void respond(UUID caseId, UUID proposalId, RespondProposalRequest req) {
         var c = conflictRepo.findById(caseId)
@@ -241,7 +244,7 @@ public class ConflictService {
         proposalRepo.save(p);
     }
 
-    // ── UC-19: Close ───────────────────────────────────────────────
+    // ── Close ───────────────────────────────────────────────
     @Transactional
     public void close(UUID caseId, CloseConflictRequest req) {
         var c = conflictRepo.findById(caseId)
@@ -260,5 +263,90 @@ public class ConflictService {
         c.setUpdatedAt(OffsetDateTime.now());
         c.setUpdatedBy(currentStaff().getStaffId());
         conflictRepo.save(c);
+    }
+
+    public DashboardStatsDto getDashboardStats() {
+        var allStaff = staffRepo.findAll();
+        long available = 0;
+        long allocated = 0;
+        long over = 0;
+        double sumUtilization = 0;
+        int countWithAlloc = 0;
+
+        for (var staff : allStaff) {
+            java.math.BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
+            int allocVal = (alloc != null) ? alloc.intValue() : 0;
+            
+            sumUtilization += allocVal;
+            if (allocVal > 0) countWithAlloc++;
+
+            if (allocVal == 0) {
+                available++;
+            } else if (allocVal <= 100) {
+                allocated++;
+            } else {
+                over++;
+            }
+        }
+
+        double totalUtilizationAvg = countWithAlloc > 0 ? (sumUtilization / allStaff.size()) : 0.0;
+
+        return DashboardStatsDto.builder()
+            .availableCount(available)
+            .allocatedCount(allocated)
+            .overCount(over)
+            .pendingReportsCount(3) // Giá trị mặc định mô phỏng, có thể kết nối Repo Report nếu có
+            .totalUtilization(Math.min(totalUtilizationAvg, 100.0))
+            .build();
+    }
+
+    public List<ResourcePoolDto> getDashboardResourcePool() {
+        return staffRepo.findAll().stream().map(staff -> {
+            java.math.BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
+            int allocVal = (alloc != null) ? alloc.intValue() : 0;
+            
+            String status = "available";
+            if (allocVal > 100) status = "over";
+            else if (allocVal > 0) status = "allocated";
+
+            List<String> projs = involvedProjects(staff.getStaffId());
+            String activeProj = projs.isEmpty() ? "—" : projs.get(0);
+
+            return ResourcePoolDto.builder()
+                .id(staff.getStaffId())
+                .name(staff.getFullName())
+                .role(staff.getTeam() != null ? "Developer" : "Chuyên viên")
+                .level("Middle") // Stub hoặc map từ trường level/position của StaffMember nếu có
+                .project(activeProj)
+                .status(status)
+                .build();
+        }).limit(10).collect(Collectors.toList()); // Giới hạn hiển thị trên widget dashboard
+    }
+
+    public List<ConflictCaseDto> getDashboardRecentConflicts() {
+        // Lấy danh sách các conflict case mới nhất có trạng thái Open hoặc InReview
+        return conflictRepo.findAllByOrderByDetectedAtDesc().stream()
+            .filter(c -> "Open".equals(c.getStatus()) || "InReview".equals(c.getStatus()))
+            .map(this::toDto)
+            .limit(5)
+            .collect(Collectors.toList());
+    }
+
+    public List<PendingReportDto> getDashboardPendingReports() {
+        // Trả về danh sách mẫu để hiển thị danh sách report chờ xem trên giao diện widget
+        return List.of(
+            PendingReportDto.builder()
+                .id(UUID.randomUUID())
+                .team("Team Alpha")
+                .type("Tiến độ Tuần")
+                .submitted("Hôm nay, 14:30")
+                .build(),
+            PendingReportDto.builder()
+                .id(UUID.randomUUID())
+                .team("Team Beta")
+                .type("Yêu cầu nhân sự")
+                .submitted("Hôm qua, 09:15")
+                .build()
+        );
     }
 }
