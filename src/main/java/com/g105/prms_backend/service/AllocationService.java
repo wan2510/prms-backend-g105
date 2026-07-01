@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.UUID; // Đảm bảo bạn có Repo này, nếu chưa có hãy tạo interface rỗng tương tự các repo khác
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -27,6 +27,7 @@ public class AllocationService {
     private final AssignmentRepository assignmentRepo;
     private final StaffMemberRepository staffRepo;
     private final ProjectRepository projectRepo;
+    private final ConflictService conflictService; 
 
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -34,11 +35,8 @@ public class AllocationService {
         LocalDate now = LocalDate.now();
         return assignmentRepo.findAll().stream().map(a -> {
             String status = "ACTIVE";
-            
-            // FIX: Xóa .toLocalDate() vì bản thân a.getStartDate() đã là LocalDate
             if (a.getStartDate() != null && now.isBefore(a.getStartDate())) {
                 status = "UPCOMING";
-            // FIX: Xóa .toLocalDate() tại đây luôn
             } else if (a.getEndDate() != null && now.isAfter(a.getEndDate())) {
                 status = "ENDED";
             }
@@ -92,8 +90,6 @@ public class AllocationService {
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);
 
-        // FIX: Không dùng "ACTIVE" viết hoa toàn bộ hay "UPCOMING" vì làm gãy Check Constraint của DB.
-        // Gán chính xác chuỗi "Active" để SQL Server chấp nhận lưu trữ bản ghi.
         String dbStatus = "Active"; 
 
         com.g105.prms_backend.entity.Assignment assignment = com.g105.prms_backend.entity.Assignment.builder()
@@ -107,6 +103,9 @@ public class AllocationService {
             .build();
 
         assignmentRepo.save(assignment);
+        
+        // Quét tự động kích hoạt tạo conflict case
+        conflictService.checkAndCreateConflictCase(req.getStaffId());
     }
 
     @Transactional
@@ -127,11 +126,12 @@ public class AllocationService {
         assignment.setAllocationPercent(BigDecimal.valueOf(req.getAllocationPercent()));
         assignment.setStartDate(start);
         assignment.setEndDate(end);
-        
-        // FIX: Đồng bộ chuỗi "Active" khi cập nhật dữ liệu phân bổ phân hệ
         assignment.setStatus("Active"); 
 
         assignmentRepo.save(assignment);
+        
+        // Quét tự động cập nhật lại trạng thái quá tải
+        conflictService.checkAndCreateConflictCase(req.getStaffId());
     }
 
     @Transactional
@@ -139,7 +139,6 @@ public class AllocationService {
         assignmentRepo.deleteById(id);
     }
 
-    // ── Lấy danh sách Dự án đổ vào Dropdown Select trên giao diện ──
     public List<ProjectLookupDto> getProjectLookup() {
         return projectRepo.findAll().stream()
             .map(p -> new ProjectLookupDto(p.getProjectId(), p.getProjectName()))

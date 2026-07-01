@@ -25,7 +25,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         var u = repo.findByUsernameAndDeletedFalse(username)
             .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
         
-        // Lấy role dạng PascalCase từ DB (Ví dụ: "ResourceManager", "ProjectManager")
+        // Lấy role dạng PascalCase từ DB 
         String dbRole = u.getRole(); 
         
         // ── CHUẨN HÓA ROLE SANG ĐỊNH DẠNG UPPER_SNAKE_CASE CỦA SPRING SECURITY ──
@@ -41,7 +41,7 @@ public class CustomUserDetailsService implements UserDetailsService {
 
         return User.withUsername(u.getUsername())
             .password(u.getPasswordHash())
-            // Nạp quyền đã chuẩn hóa (Ví dụ: ROLE_RESOURCE_MANAGER) vào hệ thống
+            // Nạp quyền đã chuẩn hóa vào hệ thống
             .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + normalizedRole)))
             .build();
     }

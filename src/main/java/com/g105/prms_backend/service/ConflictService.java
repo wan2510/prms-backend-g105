@@ -95,9 +95,9 @@ public class ConflictService {
     }
     private String proposalStatusFe(String s) {
         return switch (s) {
-            case "Pending"    -> "PENDING";
-            case "Accepted"   -> "ACCEPTED";
-            case "Rejected"   -> "REJECTED";
+            case "Pending" -> "PENDING";
+            case "Accepted" -> "ACCEPTED";
+            case "Rejected" -> "REJECTED";
             case "Superseded" -> "SUPERSEDED";
             default -> s.toUpperCase();
         };
@@ -124,7 +124,7 @@ public class ConflictService {
                 .description(p.getDescription())
                 .status(proposalStatusFe(p.getResponseStatus()))
                 .proposedAt(p.getCreatedAt())
-                .counterComment(null) // counter stored in description on REJECTED
+                .counterComment(null) 
                 .build()).collect(Collectors.toList());
         return ConflictCaseDto.builder()
             .caseId(c.getConflictCaseId())
@@ -295,7 +295,7 @@ public class ConflictService {
             .availableCount(available)
             .allocatedCount(allocated)
             .overCount(over)
-            .pendingReportsCount(3) // Giá trị mặc định mô phỏng, có thể kết nối Repo Report nếu có
+            .pendingReportsCount(3) 
             .totalUtilization(Math.min(totalUtilizationAvg, 100.0))
             .build();
     }
@@ -316,15 +316,14 @@ public class ConflictService {
                 .id(staff.getStaffId())
                 .name(staff.getFullName())
                 .role(staff.getTeam() != null ? "Developer" : "Chuyên viên")
-                .level("Middle") // Stub hoặc map từ trường level/position của StaffMember nếu có
+                .level("Middle") 
                 .project(activeProj)
                 .status(status)
                 .build();
-        }).limit(10).collect(Collectors.toList()); // Giới hạn hiển thị trên widget dashboard
+        }).limit(10).collect(Collectors.toList()); 
     }
 
     public List<ConflictCaseDto> getDashboardRecentConflicts() {
-        // Lấy danh sách các conflict case mới nhất có trạng thái Open hoặc InReview
         return conflictRepo.findAllByOrderByDetectedAtDesc().stream()
             .filter(c -> "Open".equals(c.getStatus()) || "InReview".equals(c.getStatus()))
             .map(this::toDto)
@@ -333,7 +332,6 @@ public class ConflictService {
     }
 
     public List<PendingReportDto> getDashboardPendingReports() {
-        // Trả về danh sách mẫu để hiển thị danh sách report chờ xem trên giao diện widget
         return List.of(
             PendingReportDto.builder()
                 .id(UUID.randomUUID())
@@ -348,5 +346,35 @@ public class ConflictService {
                 .submitted("Hôm qua, 09:15")
                 .build()
         );
+    }
+
+    @Transactional
+    public void checkAndCreateConflictCase(UUID staffId) {
+        BigDecimal total = assignmentRepo.sumAllocationByStaff(staffId);
+        int totalVal = (total != null) ? total.intValue() : 0;
+        
+        if (totalVal > 100) {
+            boolean exists = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
+                .anyMatch(c -> c.getStaff().getStaffId().equals(staffId) 
+                    && ("Open".equalsIgnoreCase(c.getStatus()) || "InReview".equalsIgnoreCase(c.getStatus())));
+                    
+            if (!exists) {
+                var staff = staffRepo.findById(staffId)
+                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+                    
+                // FIX: Loại bỏ hoàn toàn phương thức .deleted(false) / .isDeleted(0) gãy chuỗi Builder
+                ConflictCase newCase = ConflictCase.builder()
+                    .conflictCaseId(UUID.randomUUID())
+                    .staff(staff)
+                    .conflictType("OverAllocation")
+                    .status("Open")
+                    .description("Hệ thống tự động phát hiện nhân sự " + staff.getFullName() + " bị over-allocated với tổng hiệu suất đạt " + totalVal + "%.")
+                    .detectedAt(OffsetDateTime.now())
+                    .createdAt(OffsetDateTime.now())
+                    .build();
+                    
+                conflictRepo.save(newCase);
+            }
+        }
     }
 }
