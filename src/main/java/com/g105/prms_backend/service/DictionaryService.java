@@ -1,18 +1,29 @@
 package com.g105.prms_backend.service;
 
-import com.g105.prms_backend.dto.admin.*;
-import com.g105.prms_backend.entity.*;
-import com.g105.prms_backend.exception.AppException;
-import com.g105.prms_backend.repository.*;
-import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.admin.DictionaryItemDto;
+import com.g105.prms_backend.model.dto.admin.DictionaryRequest;
+import com.g105.prms_backend.model.entity.JobLevel;
+import com.g105.prms_backend.model.entity.JobPosition;
+import com.g105.prms_backend.model.entity.ProjectType;
+import com.g105.prms_backend.model.entity.ReportType;
+import com.g105.prms_backend.model.entity.Skillset;
+import com.g105.prms_backend.repository.JobLevelRepository;
+import com.g105.prms_backend.repository.JobPositionRepository;
+import com.g105.prms_backend.repository.ProjectTypeRepository;
+import com.g105.prms_backend.repository.ReportTypeRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
+
+import lombok.RequiredArgsConstructor;
 
 @Service @RequiredArgsConstructor
 public class DictionaryService {

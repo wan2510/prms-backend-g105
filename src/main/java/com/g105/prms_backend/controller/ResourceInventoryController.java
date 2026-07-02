@@ -13,9 +13,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.g105.prms_backend.dto.resource.PaginatedResourceResponse;
-import com.g105.prms_backend.dto.resource.ResourceDetailDto;
-import com.g105.prms_backend.dto.resource.UpdateResourceRequest;
+import com.g105.prms_backend.model.dto.resource.PaginatedResourceResponse;
+import com.g105.prms_backend.model.dto.resource.ResourceDetailDto;
+import com.g105.prms_backend.model.dto.resource.UpdateResourceRequest;
 import com.g105.prms_backend.service.ResourceInventoryService;
 
 import jakarta.validation.Valid;

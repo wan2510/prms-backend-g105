@@ -14,14 +14,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.g105.prms_backend.dto.conflict.AllocationAnalysisDto;
-import com.g105.prms_backend.dto.conflict.CloseConflictRequest;
-import com.g105.prms_backend.dto.conflict.ConflictCaseDto;
-import com.g105.prms_backend.dto.conflict.DashboardStatsDto;
-import com.g105.prms_backend.dto.conflict.PendingReportDto;
-import com.g105.prms_backend.dto.conflict.ProposeResolutionRequest;
-import com.g105.prms_backend.dto.conflict.ResourcePoolDto;
-import com.g105.prms_backend.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
+import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
+import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
+import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
+import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
+import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.service.ConflictService;
 
 import jakarta.validation.Valid;

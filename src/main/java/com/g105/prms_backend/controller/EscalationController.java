@@ -1,5 +1,5 @@
 package com.g105.prms_backend.controller;
-import com.g105.prms_backend.dto.escalation.*;
+import com.g105.prms_backend.model.dto.escalation.*;
 import com.g105.prms_backend.service.EscalationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

@@ -4,7 +4,7 @@ import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import com.g105.prms_backend.entity.UserAccount;
+import com.g105.prms_backend.model.entity.UserAccount;
 public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
     Optional<UserAccount> findByUsernameAndDeletedFalse(String username);
     Optional<UserAccount> findByEmailAndDeletedFalse(String email);

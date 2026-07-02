@@ -1,5 +1,5 @@
 package com.g105.prms_backend.controller;
-import com.g105.prms_backend.dto.auth.*;
+import com.g105.prms_backend.model.dto.auth.*;
 import com.g105.prms_backend.service.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

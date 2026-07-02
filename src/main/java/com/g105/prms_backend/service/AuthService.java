@@ -4,9 +4,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.config.JwtUtil;
-import com.g105.prms_backend.dto.auth.LoginRequest;
-import com.g105.prms_backend.dto.auth.LoginResponse;
 import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.auth.LoginRequest;
+import com.g105.prms_backend.model.dto.auth.LoginResponse;
 import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;

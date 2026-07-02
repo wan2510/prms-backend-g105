@@ -1,6 +1,6 @@
 package com.g105.prms_backend.controller;
 
-import com.g105.prms_backend.dto.admin.*;
+import com.g105.prms_backend.model.dto.admin.*;
 import com.g105.prms_backend.service.DictionaryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

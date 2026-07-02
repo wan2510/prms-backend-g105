@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import com.g105.prms_backend.entity.ConflictCase;
+import com.g105.prms_backend.model.entity.ConflictCase;
 
 public interface ConflictCaseRepository extends JpaRepository<ConflictCase, UUID> {
     List<ConflictCase> findByStatusOrderByDetectedAtDesc(String status);

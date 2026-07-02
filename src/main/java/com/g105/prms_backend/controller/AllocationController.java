@@ -14,10 +14,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.g105.prms_backend.dto.allocation.AllocationDto;
-import com.g105.prms_backend.dto.allocation.AllocationTimelineDto;
-import com.g105.prms_backend.dto.allocation.CreateAllocationRequest;
-import com.g105.prms_backend.dto.allocation.ProjectLookupDto;
+import com.g105.prms_backend.model.dto.allocation.AllocationDto;
+import com.g105.prms_backend.model.dto.allocation.AllocationTimelineDto;
+import com.g105.prms_backend.model.dto.allocation.CreateAllocationRequest;
+import com.g105.prms_backend.model.dto.allocation.ProjectLookupDto;
 import com.g105.prms_backend.service.AllocationService;
 
 import jakarta.validation.Valid;

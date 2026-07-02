@@ -10,10 +10,10 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.g105.prms_backend.dto.allocation.AllocationDto;
-import com.g105.prms_backend.dto.allocation.AllocationTimelineDto;
-import com.g105.prms_backend.dto.allocation.CreateAllocationRequest;
-import com.g105.prms_backend.dto.allocation.ProjectLookupDto;
+import com.g105.prms_backend.model.dto.allocation.AllocationDto;
+import com.g105.prms_backend.model.dto.allocation.AllocationTimelineDto;
+import com.g105.prms_backend.model.dto.allocation.CreateAllocationRequest;
+import com.g105.prms_backend.model.dto.allocation.ProjectLookupDto;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
@@ -92,7 +92,7 @@ public class AllocationService {
 
         String dbStatus = "Active"; 
 
-        com.g105.prms_backend.entity.Assignment assignment = com.g105.prms_backend.entity.Assignment.builder()
+        com.g105.prms_backend.model.entity.Assignment assignment = com.g105.prms_backend.model.entity.Assignment.builder()
             .assignmentId(UUID.randomUUID())
             .staff(staff)
             .project(project)

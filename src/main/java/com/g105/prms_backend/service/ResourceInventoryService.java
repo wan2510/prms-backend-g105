@@ -11,11 +11,11 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.g105.prms_backend.dto.resource.PaginatedResourceResponse;
-import com.g105.prms_backend.dto.resource.ResourceDetailDto;
-import com.g105.prms_backend.dto.resource.ResourceInventoryDto;
-import com.g105.prms_backend.dto.resource.UpdateResourceRequest;
-import com.g105.prms_backend.entity.StaffMember;
+import com.g105.prms_backend.model.dto.resource.PaginatedResourceResponse;
+import com.g105.prms_backend.model.dto.resource.ResourceDetailDto;
+import com.g105.prms_backend.model.dto.resource.ResourceInventoryDto;
+import com.g105.prms_backend.model.dto.resource.UpdateResourceRequest;
+import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -53,7 +53,7 @@ public class ResourceInventoryService {
             // Lấy email từ UserAccount liên kết
             String email = userRepo.findAll().stream()
                 .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
-                .map(com.g105.prms_backend.entity.UserAccount::getEmail)
+                .map(com.g105.prms_backend.model.entity.UserAccount::getEmail)
                 .findFirst().orElse("");
 
             // Danh sách kỹ năng mẫu (Hoặc kết nối từ bảng Staff_Skillset nếu có)
@@ -109,7 +109,7 @@ public class ResourceInventoryService {
         
         String email = userRepo.findAll().stream()
                 .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
-                .map(com.g105.prms_backend.entity.UserAccount::getEmail)
+                .map(com.g105.prms_backend.model.entity.UserAccount::getEmail)
                 .findFirst().orElse("");
 
         // Lấy danh sách phân công dự án thực tế hiện tại

@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.g105.prms_backend.dto.requirement.CreateResourceRequirementRequest;
-import com.g105.prms_backend.entity.ResourcePlan;
+import com.g105.prms_backend.model.dto.requirement.CreateResourceRequirementRequest;
+import com.g105.prms_backend.model.entity.ResourcePlan;
 import com.g105.prms_backend.service.ResourceRequirementService;
 
 import lombok.RequiredArgsConstructor;

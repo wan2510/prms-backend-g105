@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.g105.prms_backend.dto.assignment.SubstituteAssignmentRequest;
-import com.g105.prms_backend.dto.assignment.UpdateAssignmentRequest;
+import com.g105.prms_backend.model.dto.assignment.SubstituteAssignmentRequest;
+import com.g105.prms_backend.model.dto.assignment.UpdateAssignmentRequest;
 import com.g105.prms_backend.service.AssignmentService;
 
 import jakarta.validation.Valid;

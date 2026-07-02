@@ -7,11 +7,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.g105.prms_backend.dto.assignment.SubstituteAssignmentRequest;
-import com.g105.prms_backend.dto.assignment.UpdateAssignmentRequest;
-import com.g105.prms_backend.entity.Assignment;
-import com.g105.prms_backend.entity.StaffMember;
 import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.assignment.SubstituteAssignmentRequest;
+import com.g105.prms_backend.model.dto.assignment.UpdateAssignmentRequest;
+import com.g105.prms_backend.model.entity.Assignment;
+import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 

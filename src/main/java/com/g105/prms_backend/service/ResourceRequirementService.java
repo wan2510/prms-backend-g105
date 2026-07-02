@@ -8,10 +8,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.g105.prms_backend.dto.requirement.CreateResourceRequirementRequest;
-import com.g105.prms_backend.entity.ResourcePlan;
-import com.g105.prms_backend.entity.ResourcePlan.ResourcePlanSkillSet;
 import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.requirement.CreateResourceRequirementRequest;
+import com.g105.prms_backend.model.entity.ResourcePlan;
+import com.g105.prms_backend.model.entity.ResourcePlan.ResourcePlanSkillSet;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.ResourcePlanRepository;
 import com.g105.prms_backend.repository.SkillsetRepository;

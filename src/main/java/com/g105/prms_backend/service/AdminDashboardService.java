@@ -1,8 +1,8 @@
 package com.g105.prms_backend.service;
 
-import com.g105.prms_backend.dto.admin.AdminDashboardStatsDto;
-import com.g105.prms_backend.dto.admin.AuditLogDto;
-import com.g105.prms_backend.entity.AuditLog;
+import com.g105.prms_backend.model.dto.admin.AdminDashboardStatsDto;
+import com.g105.prms_backend.model.dto.admin.AuditLogDto;
+import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
