@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -20,12 +21,15 @@ import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
 import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.model.dto.conflict.ProposalDto;
 import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
 import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.ConflictCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.repository.AssignmentRepository;
+import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
 import com.g105.prms_backend.repository.ResolutionProposalRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
@@ -41,6 +45,11 @@ public class ConflictService {
     private final AssignmentRepository assignmentRepo;
     private final StaffMemberRepository staffRepo;
     private final UserAccountRepository userRepo;
+    private final AuditLogRepository auditLogRepo;
+
+    //Ngưỡng an toàn allocation, mặc định 80% (đọc từ application.properties)
+    @Value("${conflict.over-allocation-threshold:80}")
+    private int overAllocationThreshold;
 
     // ── Helpers ────────────────────────────────────────────────────
     private StaffMember currentStaff() {
@@ -251,18 +260,32 @@ public class ConflictService {
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
         if (!"RESOLVE".equals(req.getAction()) && !"ESCALATE".equals(req.getAction()))
             throw new AppException("Invalid action", HttpStatus.BAD_REQUEST);
+        String oldStatus = c.getStatus();
+        String auditAction;
         if ("RESOLVE".equals(req.getAction())) {
             boolean hasPending = !proposalRepo
                 .findByConflictCase_ConflictCaseIdAndResponseStatus(caseId, "Pending").isEmpty();
             if (hasPending && !req.isForce())
                 throw new AppException("Not all parties have accepted the proposal", HttpStatus.CONFLICT);
             c.setStatus("Resolved");
+            auditAction = "Update";
         } else {
             c.setStatus("Escalated");
+            auditAction = "Escalate";
         }
         c.setUpdatedAt(OffsetDateTime.now());
         c.setUpdatedBy(currentStaff().getStaffId());
         conflictRepo.save(c);
+
+        // GBR-03: mọi thay đổi liên quan conflict resolution phải được log vĩnh viễn
+        auditLogRepo.save(AuditLog.builder()
+            .actorUserId(currentStaff().getStaffId())
+            .entityType("ConflictCase")
+            .entityId(c.getConflictCaseId())
+            .action(auditAction)
+            .oldValue("{\"status\":\"" + oldStatus + "\"}")
+            .newValue("{\"status\":\"" + c.getStatus() + "\",\"force\":" + req.isForce() + "}")
+            .build());
     }
 
     public DashboardStatsDto getDashboardStats() {
@@ -353,14 +376,14 @@ public class ConflictService {
         BigDecimal total = assignmentRepo.sumAllocationByStaff(staffId);
         int totalVal = (total != null) ? total.intValue() : 0;
         
-        if (totalVal > 100) {
+        if (totalVal > overAllocationThreshold) {
             boolean exists = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
                 .anyMatch(c -> c.getStaff().getStaffId().equals(staffId) 
                     && ("Open".equalsIgnoreCase(c.getStatus()) || "InReview".equalsIgnoreCase(c.getStatus())));
                     
             if (!exists) {
                 var staff = staffRepo.findById(staffId)
-                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+                    .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
                     
                 // FIX: Loại bỏ hoàn toàn phương thức .deleted(false) / .isDeleted(0) gãy chuỗi Builder
                 ConflictCase newCase = ConflictCase.builder()
@@ -376,5 +399,37 @@ public class ConflictService {
                 conflictRepo.save(newCase);
             }
         }
+    }
+
+    // Staff tự báo cáo (raise flag) conflict của chính mình ──
+    private static final java.util.Set<String> VALID_CONFLICT_TYPES = java.util.Set.of(
+        "OverAllocation", "ScheduleOverlap", "SkillMismatch", "LeaveConflict", "Other");
+
+    @Transactional
+    public ConflictCaseDto raiseFlag(RaiseConflictFlagRequest req) {
+        StaffMember staff = currentStaff();
+        String type = VALID_CONFLICT_TYPES.contains(req.getConflictType()) ? req.getConflictType() : "Other";
+
+        ConflictCase newCase = ConflictCase.builder()
+            .staff(staff)
+            .conflictType(type)
+            .status("Open")
+            .description("[Staff tự báo cáo] " + req.getDescription())
+            .createdBy(staff.getStaffId())
+            .build();
+        // @PrePersist trong ConflictCase entity tự sinh id + timestamp, không cần set tay
+        var saved = conflictRepo.save(newCase);
+
+        // audit trail cho hành động tạo case mới
+        auditLogRepo.save(AuditLog.builder()
+            .actorUserId(staff.getStaffId())
+            .entityType("ConflictCase")
+            .entityId(saved.getConflictCaseId())
+            .action("Create")
+            .oldValue(null)
+            .newValue("{\"source\":\"StaffRaisedFlag\",\"conflictType\":\"" + type + "\"}")
+            .build());
+
+        return toDto(saved);
     }
 }

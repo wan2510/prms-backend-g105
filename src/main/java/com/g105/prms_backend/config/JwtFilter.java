@@ -21,9 +21,14 @@ public class JwtFilter extends OncePerRequestFilter {
             if (jwtUtil.validateToken(token)) {
                 String username = jwtUtil.extractUsername(token);
                 var ud = uds.loadUserByUsername(username);
-                var auth = new UsernamePasswordAuthenticationToken(ud, null, ud.getAuthorities());
-                auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                // BUG-007: the token itself only proves it was validly issued in the past.
+                // Re-check the account's CURRENT status (loaded fresh above) on every request,
+                // so a since-locked/disabled account cannot keep using an already-issued token.
+                if (ud.isEnabled() && ud.isAccountNonLocked()) {
+                    var auth = new UsernamePasswordAuthenticationToken(ud, null, ud.getAuthorities());
+                    auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                }
             }
         }
         chain.doFilter(req, res);

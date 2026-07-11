@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.resource.PaginatedResourceResponse;
 import com.g105.prms_backend.model.dto.resource.ResourceDetailDto;
 import com.g105.prms_backend.model.dto.resource.ResourceInventoryDto;
@@ -100,7 +102,7 @@ public class ResourceInventoryService {
 
     public ResourceDetailDto getResourceDetail(UUID id) {
         StaffMember staff = staffRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
         BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
         int allocVal = (alloc != null) ? alloc.intValue() : 0;
@@ -141,7 +143,7 @@ public class ResourceInventoryService {
     @Transactional
     public void updateResource(UUID id, UpdateResourceRequest req) {
         StaffMember staff = staffRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         
         // Cập nhật thông tin bổ sung (Có thể mở rộng ghi log hoặc lưu vào ResourceProfile)
         staff.setUpdatedAt(OffsetDateTime.now());

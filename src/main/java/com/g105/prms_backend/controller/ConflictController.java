@@ -20,6 +20,7 @@ import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
 import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
 import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.service.ConflictService;
@@ -83,7 +84,14 @@ public class ConflictController {
         return ResponseEntity.ok().build();
     }
 
-    // ── BỔ SUNG 4 ENDPOINTS CHO DASHBOARD CỦA RM ĐỂ FIX LỖI 404 / NO RESOURCE FOUND ──
+    // ── Staff tự báo cáo (raise flag) conflict của chính mình ──
+    @PostMapping("/raise-flag")
+    @PreAuthorize("hasRole('STAFF')")
+    public ResponseEntity<ConflictCaseDto> raiseFlag(@Valid @RequestBody RaiseConflictFlagRequest req) {
+        return ResponseEntity.ok(svc.raiseFlag(req));
+    }
+
+    // ── 4 ENDPOINTS CHO DASHBOARD CỦA RM ĐỂ FIX LỖI 404 / NO RESOURCE FOUND ──
 
     @GetMapping("/dashboard/stats")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")

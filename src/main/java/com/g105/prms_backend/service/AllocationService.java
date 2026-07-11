@@ -7,9 +7,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.allocation.AllocationDto;
 import com.g105.prms_backend.model.dto.allocation.AllocationTimelineDto;
 import com.g105.prms_backend.model.dto.allocation.CreateAllocationRequest;
@@ -83,9 +85,9 @@ public class AllocationService {
     @Transactional
     public void createAllocation(CreateAllocationRequest req) {
         var staff = staffRepo.findById(req.getStaffId())
-            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự có ID: " + req.getStaffId()));
+            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự có ID: " + req.getStaffId(), HttpStatus.NOT_FOUND));
         var project = projectRepo.findById(req.getProjectId())
-            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy dự án có ID: " + req.getProjectId()));
+            .orElseThrow(() -> new AppException("Không tìm thấy dự án có ID: " + req.getProjectId(), HttpStatus.NOT_FOUND));
 
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);
@@ -111,12 +113,12 @@ public class AllocationService {
     @Transactional
     public void updateAllocation(UUID id, CreateAllocationRequest req) {
         var assignment = assignmentRepo.findById(id)
-            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bản ghi phân bổ có ID: " + id));
+            .orElseThrow(() -> new AppException("Không tìm thấy bản ghi phân bổ có ID: " + id, HttpStatus.NOT_FOUND));
 
         var staff = staffRepo.findById(req.getStaffId())
-            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         var project = projectRepo.findById(req.getProjectId())
-            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy dự án"));
+            .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
 
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);

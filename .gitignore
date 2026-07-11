@@ -1,20 +1,36 @@
 HELP.md
 
-# Gradle
+# ==========================================
+# Build Output (Gradle / Maven / Node)
+# ==========================================
 .gradle/
 build/
-gradle/
+**/build/
+**/target/
+**/node_modules/
+**/dist/
 gradlew
 gradlew.bat
 
-# Exceptions - chỉ giữ file properties
+# Exceptions - chỉ giữ file properties của Gradle wrapper
 !gradle/wrapper/gradle-wrapper.properties
 
 # Source build outputs
 !**/src/main/**/build/
 !**/src/test/**/build/
 
-### STS ###
+# ==========================================
+# Environment / Secrets & Security 
+# ==========================================
+.env
+.env.*
+!.env.example
+application-prod.properties
+application-secrets.properties
+
+# ==========================================
+# STS (Spring Tool Suite)
+# ==========================================
 .apt_generated
 .classpath
 .factorypath
@@ -26,8 +42,10 @@ bin/
 !**/src/main/**/bin/
 !**/src/test/**/bin/
 
-### IntelliJ IDEA ###
-.idea
+# ==========================================
+# IntelliJ IDEA
+# ==========================================
+.idea/
 *.iws
 *.iml
 *.ipr
@@ -35,17 +53,16 @@ out/
 !**/src/main/**/out/
 !**/src/test/**/out/
 
-### NetBeans ###
+# ==========================================
+# NetBeans
+# ==========================================
 /nbproject/private/
 /nbbuild/
 /dist/
 /nbdist/
 /.nb-gradle/
 
-### VS Code ###
+# ==========================================
+# VS Code
+# ==========================================
 .vscode/
-
-### Secrets ###
-application-prod.properties
-.env
-*.env

@@ -15,9 +15,11 @@ import com.g105.prms_backend.model.dto.escalation.CreateEscalationRequest;
 import com.g105.prms_backend.model.dto.escalation.DirectorDecisionRequest;
 import com.g105.prms_backend.model.dto.escalation.EscalationDto;
 import com.g105.prms_backend.model.dto.escalation.ImplementRequest;
+import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.EscalationCase;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.repository.AssignmentRepository;
+import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
 import com.g105.prms_backend.repository.EscalationCaseRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -31,6 +33,7 @@ public class EscalationService {
     private final ConflictCaseRepository conflictRepo;
     private final AssignmentRepository assignmentRepo;
     private final UserAccountRepository userRepo;
+    private final AuditLogRepository auditLogRepo;
 
     private StaffMember currentStaff() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -113,7 +116,19 @@ public class EscalationService {
         esc.setDirectorDecision(req.getDecisionText());
         esc.setDecisionAt(OffsetDateTime.now());
         esc.setUpdatedAt(OffsetDateTime.now());
-        return toDto(escalationRepo.save(esc));
+        var saved = escalationRepo.save(esc);
+
+        // GBR-03 + GBR-05: quyết định của Director là write-once, phải được log vĩnh viễn
+        auditLogRepo.save(AuditLog.builder()
+            .actorUserId(currentStaff().getStaffId())
+            .entityType("EscalationCase")
+            .entityId(saved.getEscalationCaseId())
+            .action("Approve")
+            .oldValue(null)
+            .newValue("{\"directorDecision\":\"" + req.getDecisionText().replace("\"", "'") + "\"}")
+            .build());
+
+        return toDto(saved);
     }
 
     // Implement ───────────────────────────────────────────
@@ -128,8 +143,21 @@ public class EscalationService {
         esc.setUpdatedAt(OffsetDateTime.now());
         // Close both cases
         var conflict = esc.getConflictCase();
+        String oldStatus = conflict.getStatus();
         conflict.setStatus("Closed"); conflict.setUpdatedAt(OffsetDateTime.now());
         conflictRepo.save(conflict);
-        return toDto(escalationRepo.save(esc));
+        var saved = escalationRepo.save(esc);
+
+        // GBR-03: audit trail khi RM implement quyết định của Director
+        auditLogRepo.save(AuditLog.builder()
+            .actorUserId(currentStaff().getStaffId())
+            .entityType("ConflictCase")
+            .entityId(conflict.getConflictCaseId())
+            .action("Update")
+            .oldValue("{\"status\":\"" + oldStatus + "\"}")
+            .newValue("{\"status\":\"Closed\",\"implementedFromEscalation\":\"" + saved.getEscalationCaseId() + "\"}")
+            .build());
+
+        return toDto(saved);
     }
 }

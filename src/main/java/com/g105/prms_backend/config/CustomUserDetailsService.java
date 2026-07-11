@@ -35,14 +35,24 @@ public class CustomUserDetailsService implements UserDetailsService {
             case "ResourceManager" -> "RESOURCE_MANAGER";
             case "ProjectManager"  -> "PROJECT_MANAGER";
             case "TeamLead"        -> "TEAM_LEAD";
-            case "StaffMember"     -> "STAFF_MEMBER";
+            case "StaffMember"     -> "STAFF"; // đồng bộ với AuthService.login() (feRole) và FE (constants.js)
             default                -> dbRole.toUpperCase(); // Phòng hờ các role khác
         };
+
+        // BUG-007: reflect the account's CURRENT status on every load (JwtFilter reloads this
+        // per request), so a locked/disabled account loses access immediately instead of only
+        // at the next login. "Active" is the only status allowed to authenticate; "Locked"
+        // is enabled-but-locked (distinct message via accountNonLocked=false); anything else
+        // (Disabled, PendingActivation, unknown) is treated as disabled.
+        boolean locked = "Locked".equals(u.getStatus());
+        boolean enabled = "Active".equals(u.getStatus()) || locked;
 
         return User.withUsername(u.getUsername())
             .password(u.getPasswordHash())
             // Nạp quyền đã chuẩn hóa vào hệ thống
             .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + normalizedRole)))
+            .disabled(!enabled)
+            .accountLocked(locked)
             .build();
     }
 }
