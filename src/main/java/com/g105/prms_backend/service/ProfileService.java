@@ -28,27 +28,7 @@ public class ProfileService {
     private final UserAccountRepository userRepo;
     private final PasswordEncoder passwordEncoder;
 
-    // Đồng bộ đúng convention role mapping đang dùng ở AuthService/CustomUserDetailsService/StaffManagementService
-    private String dbToFeRole(String db) {
-        return switch (db) {
-            case "Admin" ->
-                "ADMIN";
-            case "HR" ->
-                "HR";
-            case "Director" ->
-                "DIRECTOR";
-            case "ResourceManager" ->
-                "RESOURCE_MANAGER";
-            case "ProjectManager" ->
-                "PROJECT_MANAGER";
-            case "TeamLead" ->
-                "TEAM_LEAD";
-            case "StaffMember" ->
-                "STAFF";
-            default ->
-                db.toUpperCase();
-        };
-    }
+    // DB-SYNC: role.code is stored directly in FE format now, no translation needed.
 
     private UserAccount currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -66,8 +46,8 @@ public class ProfileService {
                 .team(staff.getTeam() != null ? staff.getTeam().getTeamName() : null)
                 .contractType(staff.getContractType())
                 .joinDate(staff.getActiveFrom())
-                .systemRole(dbToFeRole(account.getRole()))
-                .status("Active".equals(staff.getStatus()) ? "active" : "inactive")
+                .systemRole(account.getRole().getCode())
+                .status("ACTIVE".equals(staff.getStatus()) ? "active" : "inactive")
                 .build();
     }
 

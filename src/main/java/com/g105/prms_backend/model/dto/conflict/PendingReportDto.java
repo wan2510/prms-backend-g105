@@ -1,6 +1,6 @@
 package com.g105.prms_backend.model.dto.conflict;
 
-import java.util.UUID;
+
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PendingReportDto {
-    private UUID id;
+    private Long id;
     private String team;
     private String type;
     private String submitted;

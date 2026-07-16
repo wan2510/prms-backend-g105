@@ -22,7 +22,7 @@ public class StaffSelfService {
     private final AssignmentRepository assignmentRepo;
     private final UserAccountRepository userRepo;
 
-    private java.util.UUID currentStaffId() {
+    private Integer currentStaffId() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         var account = userRepo.findByUsernameAndDeletedFalse(username)
                 .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));

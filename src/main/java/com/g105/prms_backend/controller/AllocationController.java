@@ -1,7 +1,7 @@
 package com.g105.prms_backend.controller;
 
 import java.util.List;
-import java.util.UUID;
+
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -49,13 +49,13 @@ public class AllocationController {
     }
 
     @PutMapping("/api/allocations/{id}")
-    public ResponseEntity<Void> update(@PathVariable UUID id, @Valid @RequestBody CreateAllocationRequest req) {
+    public ResponseEntity<Void> update(@PathVariable Long id, @Valid @RequestBody CreateAllocationRequest req) {
         svc.updateAllocation(id, req);
         return ResponseEntity.ok().build();
     }
 
     @DeleteMapping("/api/allocations/{id}")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
         svc.deleteAllocation(id);
         return ResponseEntity.noContent().build();
     }

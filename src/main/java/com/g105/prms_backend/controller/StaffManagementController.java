@@ -1,7 +1,6 @@
 package com.g105.prms_backend.controller;
 
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -52,12 +51,12 @@ public class StaffManagementController {
     }
 
     @PutMapping("/{id}")
-    public StaffMemberDto update(@PathVariable UUID id, @Valid @RequestBody UpdateStaffRequest req) {
+    public StaffMemberDto update(@PathVariable Integer id, @Valid @RequestBody UpdateStaffRequest req) {
         return svc.update(id, req);
     }
 
     @PatchMapping("/{id}/toggle-status")
-    public StaffMemberDto toggleStatus(@PathVariable UUID id) {
+    public StaffMemberDto toggleStatus(@PathVariable Integer id) {
         return svc.toggleStatus(id);
     }
 }

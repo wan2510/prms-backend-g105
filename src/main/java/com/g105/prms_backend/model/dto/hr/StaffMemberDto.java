@@ -1,7 +1,7 @@
 package com.g105.prms_backend.model.dto.hr;
 
 import java.time.LocalDate;
-import java.util.UUID;
+import java.util.List;
 
 import lombok.Builder;
 import lombok.Data;
@@ -10,15 +10,23 @@ import lombok.Data;
 @Builder
 public class StaffMemberDto {
 
-    UUID id;
+    Integer id;
     String fullName;
     String email;
     String username;
-    String team;          // team name (null nếu chưa gán team)
-    UUID teamId;
+    String team;
+    Integer teamId;
     String contractType;
-    LocalDate startDate;   // active_from
-    LocalDate endDate;     // active_to
-    String systemRole;     // ADMIN | HR | DIRECTOR | RESOURCE_MANAGER | PROJECT_MANAGER | TEAM_LEAD | STAFF
-    String status;         // active | inactive (map từ StaffMember.status)
+    LocalDate startDate;
+    LocalDate endDate;
+    String systemRole;
+    String status;
+
+    Integer jobPositionId;
+    String jobPositionName;
+    Integer jobLevelId;
+    String jobLevelName;
+    String department;
+    List<Integer> skillIds;
+    List<String> skillNames;
 }

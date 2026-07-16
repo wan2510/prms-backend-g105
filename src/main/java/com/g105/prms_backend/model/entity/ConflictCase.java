@@ -1,28 +1,45 @@
 package com.g105.prms_backend.model.entity;
 
+import java.time.OffsetDateTime;
+
 import jakarta.persistence.*;
 import lombok.*;
-import java.time.OffsetDateTime;
-import java.util.UUID;
 
-@Entity @Table(name = "ConflictCase")
+@Entity @Table(name = "conflict_case")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ConflictCase {
-    @Id @Column(name = "conflict_case_id") UUID conflictCaseId;
-    @Column(name = "conflict_type") String conflictType;  // OverAllocation|ScheduleOverlap|SkillMismatch|LeaveConflict|Other
-    @Column(name = "detected_at")   OffsetDateTime detectedAt;
-    @Column(name = "status")        String status;         // Open|InReview|Resolved|Escalated|Closed
-    @Column(name = "description",   columnDefinition = "NVARCHAR(MAX)") String description;
-    @Column(name = "created_at")    OffsetDateTime createdAt;
-    @Column(name = "updated_at")    OffsetDateTime updatedAt;
-    @Column(name = "created_by")    UUID createdBy;
-    @Column(name = "updated_by")    UUID updatedBy;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "conflict_case_id")
+    private Long conflictCaseId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "staff_id", nullable = false) StaffMember staff;
+    @JoinColumn(name = "staff_id", nullable = false)
+    private StaffMember staff;
 
-    @PrePersist void prePersist() {
-        if (conflictCaseId == null) conflictCaseId = UUID.randomUUID();
+    @Column(name = "conflict_type", nullable = false, length = 30)
+    private String conflictType;
+
+    @Column(name = "status", nullable = false, length = 30)
+    private String status;
+
+    @Column(name = "description", columnDefinition = "NVARCHAR(MAX)")
+    private String description;
+
+    @Column(name = "rm_analysis", columnDefinition = "NVARCHAR(MAX)")
+    private String rmAnalysis;
+
+    @Column(name = "detected_at", nullable = false)
+    private OffsetDateTime detectedAt;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
+
+    @PrePersist
+    void prePersist() {
         detectedAt = createdAt = updatedAt = OffsetDateTime.now();
     }
 }

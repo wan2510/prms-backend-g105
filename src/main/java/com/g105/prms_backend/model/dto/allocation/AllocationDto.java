@@ -1,6 +1,6 @@
 package com.g105.prms_backend.model.dto.allocation;
 
-import java.util.UUID;
+
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -12,10 +12,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AllocationDto {
-    private UUID assignmentId;
-    private UUID staffId;
+    private Long assignmentId;
+    private Integer staffId;
     private String staffName;
-    private UUID projectId;
+    private Long projectId;
     private String projectName;
     private String role;
     private String startDate;

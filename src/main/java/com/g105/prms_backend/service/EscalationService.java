@@ -2,7 +2,6 @@ package com.g105.prms_backend.service;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -16,8 +15,10 @@ import com.g105.prms_backend.model.dto.escalation.DirectorDecisionRequest;
 import com.g105.prms_backend.model.dto.escalation.EscalationDto;
 import com.g105.prms_backend.model.dto.escalation.ImplementRequest;
 import com.g105.prms_backend.model.entity.AuditLog;
+import com.g105.prms_backend.model.entity.ConflictCase;
 import com.g105.prms_backend.model.entity.EscalationCase;
 import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.UserAccount;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
@@ -26,7 +27,10 @@ import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;
 
-@Service @RequiredArgsConstructor
+/** Director escalation workflow, backed by its own `escalation_case` table
+ *  (separate from `conflict_case`, per current DB schema). */
+@Service
+@RequiredArgsConstructor
 public class EscalationService {
 
     private final EscalationCaseRepository escalationRepo;
@@ -35,129 +39,122 @@ public class EscalationService {
     private final UserAccountRepository userRepo;
     private final AuditLogRepository auditLogRepo;
 
-    private StaffMember currentStaff() {
+    private UserAccount currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
-            .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED)).getStaff();
+            .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
     }
 
-    private String escalationStatus(EscalationCase e) {
-        if (e.getDirectorDecision() != null) {
-            // Check linked conflict: if Closed → CLOSED
-            if ("Closed".equals(e.getConflictCase().getStatus())) return "CLOSED";
-            return "DECIDED";
-        }
-        return "PENDING";
+    private StaffMember currentStaff() {
+        return currentAccount().getStaff();
     }
 
-    private List<String> projects(UUID staffId) {
+    private List<String> involvedProjects(Integer staffId) {
         return assignmentRepo.findActiveByStaff(staffId).stream()
-            .map(a -> a.getProject().getProjectName()).distinct().collect(Collectors.toList());
+            .map(a -> a.getProject().getProjectName())
+            .distinct().collect(Collectors.toList());
+    }
+
+    private void audit(String action, EscalationCase e, String oldValue, String newValue) {
+        auditLogRepo.save(AuditLog.builder()
+            .actorAccount(currentAccount())
+            .entityType("EscalationCase")
+            .entityId(String.valueOf(e.getEscalationCaseId()))
+            .action(action)
+            .oldValue(oldValue)
+            .newValue(newValue)
+            .build());
     }
 
     private EscalationDto toDto(EscalationCase e) {
+        ConflictCase c = e.getConflictCase();
         return EscalationDto.builder()
             .escalationId(e.getEscalationCaseId())
-            .conflictCaseId(e.getConflictCase().getConflictCaseId())
-            .affectedStaffName(e.getConflictCase().getStaff().getFullName())
-            .submittedByName(e.getCreatedByRm().getFullName())
-            .involvedProjects(projects(e.getConflictCase().getStaff().getStaffId()))
-            .finalAnalysis(e.getRecommendedOption()) // reuse field
+            .conflictCaseId(c.getConflictCaseId())
+            .affectedStaffName(c.getStaff().getFullName())
+            .submittedByName(e.getCreatedByRm() != null ? e.getCreatedByRm().getFullName() : null)
+            .involvedProjects(involvedProjects(c.getStaff().getStaffId()))
+            .finalAnalysis(e.getFinalAnalysis())
             .recommendedOption(e.getRecommendedOption())
-            .conflictDescription(e.getConflictCase().getDescription())
+            .conflictDescription(c.getDescription())
             .directorDecision(e.getDirectorDecision())
             .createdAt(e.getCreatedAt())
             .decidedAt(e.getDecisionAt())
-            .status(escalationStatus(e))
+            .status(e.getStatus())
             .build();
     }
 
-    // Create ──────────────────────────────────────────────
     @Transactional
-    public EscalationDto create(CreateEscalationRequest req) {
-        var conflict = conflictRepo.findById(req.getConflictCaseId())
+    public EscalationDto escalate(CreateEscalationRequest req) {
+        var c = conflictRepo.findById(req.getConflictCaseId())
             .orElseThrow(() -> new AppException("Conflict case not found", HttpStatus.NOT_FOUND));
-        if (escalationRepo.findByConflictCase_ConflictCaseId(req.getConflictCaseId()).isPresent())
-            throw new AppException("Escalation already exists for this conflict", HttpStatus.CONFLICT);
-        var esc = EscalationCase.builder()
-            .escalationCaseId(UUID.randomUUID())
-            .conflictCase(conflict)
+        if (!"Escalated".equals(c.getStatus())) {
+            c.setStatus("Escalated");
+            c.setUpdatedAt(OffsetDateTime.now());
+            conflictRepo.save(c);
+        }
+
+        EscalationCase e = EscalationCase.builder()
+            .conflictCase(c)
             .createdByRm(currentStaff())
-            .recommendedOption(req.getRecommendedOption() + "\n\nAnalysis: " + req.getFinalAnalysis())
+            .recommendedOption(req.getRecommendedOption())
+            .finalAnalysis(req.getFinalAnalysis())
+            .status("PENDING")
             .build();
-        esc.setCreatedAt(OffsetDateTime.now());
-        esc.setUpdatedAt(OffsetDateTime.now());
-        // Mark conflict as Escalated
-        conflict.setStatus("Escalated");
-        conflict.setUpdatedAt(OffsetDateTime.now());
-        conflictRepo.save(conflict);
-        return toDto(escalationRepo.save(esc));
+        var saved = escalationRepo.save(e);
+
+        audit("ESCALATE", saved, null, "{\"recommendedOption\":\"" + req.getRecommendedOption() + "\"}");
+        return toDto(saved);
     }
 
-    // List ────────────────────────────────────────────────
     public List<EscalationDto> list() {
-        return escalationRepo.findAllByOrderByCreatedAtDesc().stream()
+        return escalationRepo.findByStatusOrderByCreatedAtDesc("PENDING").stream()
             .map(this::toDto).collect(Collectors.toList());
     }
 
-    // Detail ──────────────────────────────────────────────
-    public EscalationDto detail(UUID id) {
+    public EscalationDto detail(Long id) {
         return toDto(escalationRepo.findById(id)
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND)));
     }
 
-    // Director decision (write-once enforced by DB trigger) ─
     @Transactional
-    public EscalationDto recordDecision(UUID id, DirectorDecisionRequest req) {
-        var esc = escalationRepo.findById(id)
+    public EscalationDto recordDirectorDecision(Long id, DirectorDecisionRequest req) {
+        var e = escalationRepo.findById(id)
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
-        if (esc.getDirectorDecision() != null)
+        if (e.getDirectorDecision() != null)
             throw new AppException("Decision already recorded and cannot be changed (GBR-05)", HttpStatus.CONFLICT);
-        esc.setDirectorDecision(req.getDecisionText());
-        esc.setDecisionAt(OffsetDateTime.now());
-        esc.setUpdatedAt(OffsetDateTime.now());
-        var saved = escalationRepo.save(esc);
 
-        // GBR-03 + GBR-05: quyết định của Director là write-once, phải được log vĩnh viễn
-        auditLogRepo.save(AuditLog.builder()
-            .actorUserId(currentStaff().getStaffId())
-            .entityType("EscalationCase")
-            .entityId(saved.getEscalationCaseId())
-            .action("Approve")
-            .oldValue(null)
-            .newValue("{\"directorDecision\":\"" + req.getDecisionText().replace("\"", "'") + "\"}")
-            .build());
+        e.setDirectorDecision(req.getDecisionText());
+        e.setDecisionAt(OffsetDateTime.now());
+        e.setStatus("DECIDED");
+        e.setUpdatedAt(OffsetDateTime.now());
+        var saved = escalationRepo.save(e);
 
+        audit("APPROVE", saved, null, "{\"directorDecision\":\"" + req.getDecisionText().replace("\"", "'") + "\"}");
         return toDto(saved);
     }
 
-    // Implement ───────────────────────────────────────────
     @Transactional
-    public EscalationDto implement(UUID id, ImplementRequest req) {
-        var esc = escalationRepo.findById(id)
+    public EscalationDto implementDecision(Long id, ImplementRequest req) {
+        var e = escalationRepo.findById(id)
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
-        if (esc.getDirectorDecision() == null)
+        if (e.getDirectorDecision() == null)
             throw new AppException("No director decision yet", HttpStatus.BAD_REQUEST);
-        // Append notes to decision_rationale
-        esc.setDecisionRationale(req.getImplementationNotes());
-        esc.setUpdatedAt(OffsetDateTime.now());
-        // Close both cases
-        var conflict = esc.getConflictCase();
-        String oldStatus = conflict.getStatus();
-        conflict.setStatus("Closed"); conflict.setUpdatedAt(OffsetDateTime.now());
-        conflictRepo.save(conflict);
-        var saved = escalationRepo.save(esc);
 
-        // GBR-03: audit trail khi RM implement quyết định của Director
-        auditLogRepo.save(AuditLog.builder()
-            .actorUserId(currentStaff().getStaffId())
-            .entityType("ConflictCase")
-            .entityId(conflict.getConflictCaseId())
-            .action("Update")
-            .oldValue("{\"status\":\"" + oldStatus + "\"}")
-            .newValue("{\"status\":\"Closed\",\"implementedFromEscalation\":\"" + saved.getEscalationCaseId() + "\"}")
-            .build());
+        String oldStatus = e.getStatus();
+        e.setDecisionRationale(req.getImplementationNotes());
+        e.setStatus("CLOSED");
+        e.setUpdatedAt(OffsetDateTime.now());
+        var saved = escalationRepo.save(e);
 
+        var c = saved.getConflictCase();
+        c.setStatus("Closed");
+        c.setUpdatedAt(OffsetDateTime.now());
+        conflictRepo.save(c);
+
+        audit("UPDATE", saved,
+            "{\"status\":\"" + oldStatus + "\"}",
+            "{\"status\":\"CLOSED\",\"implementationNotes\":\"" + req.getImplementationNotes().replace("\"", "'") + "\"}");
         return toDto(saved);
     }
 }

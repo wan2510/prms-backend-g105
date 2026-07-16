@@ -1,7 +1,6 @@
 package com.g105.prms_backend.service;
 
 import java.time.OffsetDateTime;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,7 +24,7 @@ public class AssignmentService {
     private final StaffMemberRepository staffRepo;
 
     @Transactional
-    public void updateAssignment(UUID assignmentId, UpdateAssignmentRequest req) {
+    public void updateAssignment(Long assignmentId, UpdateAssignmentRequest req) {
         Assignment assignment = assignmentRepo.findById(assignmentId)
             .orElseThrow(() -> new AppException("Không tìm thấy phân công", HttpStatus.NOT_FOUND));
 
@@ -43,14 +42,13 @@ public class AssignmentService {
     }
 
     @Transactional
-    public void substituteAssignment(UUID assignmentId, SubstituteAssignmentRequest req) {
+    public void substituteAssignment(Long assignmentId, SubstituteAssignmentRequest req) {
         Assignment assignment = assignmentRepo.findById(assignmentId)
             .orElseThrow(() -> new AppException("Không tìm thấy phân công", HttpStatus.NOT_FOUND));
 
         StaffMember newStaff = staffRepo.findById(req.getNewStaffId())
             .orElseThrow(() -> new AppException("Không tìm thấy nhân sự thay thế phù hợp", HttpStatus.NOT_FOUND));
 
-        // Thực hiện thay đổi nhân sự (Staff Substitution) trực tiếp cho hạng mục phân công
         assignment.setStaff(newStaff);
         assignment.setUpdatedAt(OffsetDateTime.now());
         assignmentRepo.save(assignment);

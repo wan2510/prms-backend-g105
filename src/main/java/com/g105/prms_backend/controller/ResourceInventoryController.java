@@ -1,7 +1,6 @@
 package com.g105.prms_backend.controller;
 
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,12 +40,12 @@ public class ResourceInventoryController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ResourceDetailDto> getResourceById(@PathVariable UUID id) {
+    public ResponseEntity<ResourceDetailDto> getResourceById(@PathVariable Integer id) {
         return ResponseEntity.ok(svc.getResourceDetail(id));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Void> updateResource(@PathVariable UUID id, @Valid @RequestBody UpdateResourceRequest req) {
+    public ResponseEntity<Void> updateResource(@PathVariable Integer id, @Valid @RequestBody UpdateResourceRequest req) {
         svc.updateResource(id, req);
         return ResponseEntity.ok().build();
     }

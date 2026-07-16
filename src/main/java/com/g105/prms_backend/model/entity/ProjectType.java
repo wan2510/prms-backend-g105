@@ -1,23 +1,37 @@
 package com.g105.prms_backend.model.entity;
 
+import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
-import java.time.OffsetDateTime;
-import java.util.UUID;
 
-@Entity @Table(name = "ProjectType")
+@Entity @Table(name = "project_type")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ProjectType {
-    @Id @Column(name = "project_type_id") UUID projectTypeId;
-    @Column(name = "code", nullable = false, unique = true) String code;
-    @Column(name = "name", nullable = false) String name;
-    @Column(name = "description", columnDefinition = "NVARCHAR(MAX)") String description;
-    @Column(name = "is_active") boolean active;
-    @Column(name = "created_at") OffsetDateTime createdAt;
-    @Column(name = "updated_at") OffsetDateTime updatedAt;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "project_type_id")
+    private Integer projectTypeId;
 
-    @PrePersist public void prePersist() {
-        if (projectTypeId == null) projectTypeId = UUID.randomUUID();
+    @Column(name = "code", nullable = false, unique = true, length = 50)
+    private String code;
+
+    @Column(name = "name", nullable = false, length = 100)
+    private String name;
+
+    @Column(name = "description", length = 500)
+    private String description;
+
+    @Column(name = "is_active", nullable = false)
+    private boolean active;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
+
+    @PrePersist
+    public void prePersist() {
         active = true;
         createdAt = updatedAt = OffsetDateTime.now();
     }

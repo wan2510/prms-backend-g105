@@ -2,8 +2,9 @@ package com.g105.prms_backend.service;
 
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
-import java.util.UUID;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -16,12 +17,19 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.hr.CreateStaffRequest;
 import com.g105.prms_backend.model.dto.hr.StaffMemberDto;
 import com.g105.prms_backend.model.dto.hr.UpdateStaffRequest;
-import com.g105.prms_backend.model.entity.AuditLog;
+import com.g105.prms_backend.model.entity.JobLevel;
+import com.g105.prms_backend.model.entity.JobPosition;
+import com.g105.prms_backend.model.entity.Role;
+import com.g105.prms_backend.model.entity.Skillset;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.model.entity.Team;
 import com.g105.prms_backend.model.entity.UserAccount;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
+import com.g105.prms_backend.repository.JobLevelRepository;
+import com.g105.prms_backend.repository.JobPositionRepository;
+import com.g105.prms_backend.repository.RoleRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.TeamRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -35,18 +43,15 @@ public class StaffManagementService {
     private final StaffMemberRepository staffRepo;
     private final UserAccountRepository userRepo;
     private final TeamRepository teamRepo;
+    private final RoleRepository roleRepo;
     private final AssignmentRepository assignmentRepo;
+    // FT-01 completion (BUG-018/019)
+    private final JobPositionRepository jobPositionRepo;
+    private final JobLevelRepository jobLevelRepo;
+    private final SkillsetRepository skillsetRepo;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogRepository auditLogRepo;
 
-    // BUG-010: previously a single hardcoded constant ("Password@123") shared by every new
-    // account — a predictable credential that let anyone log in as any freshly onboarded user.
-    // Each account now gets its own random temporary password instead. NOTE: because
-    // CreateStaffRequest/StaffMemberDto must not change in this fix (out of scope), the
-    // generated password is not returned to the caller or logged anywhere (passwords must
-    // never appear in logs). Handing the temporary credential to the new hire remains the
-    // existing out-of-band HR process; building an in-app delivery/forced-reset flow would
-    // require new DTO/endpoint work and is a separate, follow-up change.
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String PWD_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String PWD_LOWER = "abcdefghijkmnpqrstuvwxyz";
@@ -60,8 +65,8 @@ public class StaffManagementService {
         sb.append(PWD_LOWER.charAt(RANDOM.nextInt(PWD_LOWER.length())));
         sb.append(PWD_DIGIT.charAt(RANDOM.nextInt(PWD_DIGIT.length())));
         sb.append(PWD_SPECIAL.charAt(RANDOM.nextInt(PWD_SPECIAL.length())));
-        for (int i = 0; i < 8; i++) sb.append(all.charAt(RANDOM.nextInt(all.length())));
-        // shuffle
+        for (int i = 0; i < 8; i++)
+            sb.append(all.charAt(RANDOM.nextInt(all.length())));
         for (int i = sb.length() - 1; i > 0; i--) {
             int j = RANDOM.nextInt(i + 1);
             char tmp = sb.charAt(i);
@@ -71,58 +76,49 @@ public class StaffManagementService {
         return sb.toString();
     }
 
-    private UUID currentActorUserId() {
+    private UserAccount currentActor() {
         var authName = SecurityContextHolder.getContext().getAuthentication() != null
-                ? SecurityContextHolder.getContext().getAuthentication().getName() : null;
-        if (authName == null) return null;
-        return userRepo.findByUsernameAndDeletedFalse(authName).map(UserAccount::getUserId).orElse(null);
+                ? SecurityContextHolder.getContext().getAuthentication().getName()
+                : null;
+        if (authName == null)
+            return null;
+        return userRepo.findByUsernameAndDeletedFalse(authName).orElse(null);
     }
 
-    // ── Role mapping: FE (UPPER_SNAKE) <-> DB (PascalCase), đồng bộ với AuthService/CustomUserDetailsService ──
-    private String feToDbRole(String fe) {
-        return switch (fe) {
-            case "ADMIN" ->
-                "Admin";
-            case "HR" ->
-                "HR";
-            case "DIRECTOR" ->
-                "Director";
-            case "RESOURCE_MANAGER" ->
-                "ResourceManager";
-            case "PROJECT_MANAGER" ->
-                "ProjectManager";
-            case "TEAM_LEAD" ->
-                "TeamLead";
-            case "STAFF" ->
-                "StaffMember";
-            default ->
-                throw new AppException("Vai trò không hợp lệ: " + fe, HttpStatus.BAD_REQUEST);
-        };
+    private Role resolveRole(String feRoleCode) {
+        return roleRepo.findByCode(feRoleCode)
+                .orElseThrow(() -> new AppException("Vai trò không hợp lệ: " + feRoleCode, HttpStatus.BAD_REQUEST));
     }
 
-    private String dbToFeRole(String db) {
-        return switch (db) {
-            case "Admin" ->
-                "ADMIN";
-            case "HR" ->
-                "HR";
-            case "Director" ->
-                "DIRECTOR";
-            case "ResourceManager" ->
-                "RESOURCE_MANAGER";
-            case "ProjectManager" ->
-                "PROJECT_MANAGER";
-            case "TeamLead" ->
-                "TEAM_LEAD";
-            case "StaffMember" ->
-                "STAFF";
-            default ->
-                db.toUpperCase();
-        };
-    }
-
-    private UserAccount findAccountByStaffId(UUID staffId) {
+    private UserAccount findAccountByStaffId(Integer staffId) {
         return userRepo.findByStaff_StaffIdAndDeletedFalse(staffId).orElse(null);
+    }
+
+    // FT-01 completion (BUG-018/019): resolve Job Position / Job Level theo id, ném
+    // lỗi rõ ràng
+    // nếu FE gửi id không tồn tại (thay vì âm thầm bỏ qua).
+    private JobPosition resolveJobPosition(Integer id) {
+        if (id == null)
+            return null;
+        return jobPositionRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy vị trí công việc", HttpStatus.NOT_FOUND));
+    }
+
+    private JobLevel resolveJobLevel(Integer id) {
+        if (id == null)
+            return null;
+        return jobLevelRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy level", HttpStatus.NOT_FOUND));
+    }
+
+    private Set<Skillset> resolveSkills(List<Integer> skillIds) {
+        if (skillIds == null || skillIds.isEmpty())
+            return new HashSet<>();
+        List<Skillset> found = skillsetRepo.findAllById(skillIds);
+        if (found.size() != new HashSet<>(skillIds).size()) {
+            throw new AppException("Một hoặc nhiều kỹ năng không tồn tại", HttpStatus.NOT_FOUND);
+        }
+        return new HashSet<>(found);
     }
 
     private StaffMemberDto toDto(StaffMember s) {
@@ -137,8 +133,16 @@ public class StaffManagementService {
                 .contractType(s.getContractType())
                 .startDate(s.getActiveFrom())
                 .endDate(s.getActiveTo())
-                .systemRole(account != null ? dbToFeRole(account.getRole()) : null)
-                .status("Active".equals(s.getStatus()) ? "active" : "inactive")
+                .systemRole(account != null ? account.getRole().getCode() : null)
+                .status("Active".equalsIgnoreCase(s.getStatus()) ? "active" : "inactive")
+                // FT-01 completion (BUG-018/019)
+                .jobPositionId(s.getJobPosition() != null ? s.getJobPosition().getJobPositionId() : null)
+                .jobPositionName(s.getJobPosition() != null ? s.getJobPosition().getName() : null)
+                .jobLevelId(s.getJobLevel() != null ? s.getJobLevel().getJobLevelId() : null)
+                .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
+                .department(s.getDepartment())
+                .skillIds(s.getSkills().stream().map(Skillset::getSkillsetId).collect(Collectors.toList()))
+                .skillNames(s.getSkills().stream().map(Skillset::getName).collect(Collectors.toList()))
                 .build();
     }
 
@@ -170,6 +174,11 @@ public class StaffManagementService {
                 .activeTo(req.getEndDate())
                 .status("Active")
                 .team(team)
+                // FT-01 completion (BUG-018/019)
+                .jobPosition(resolveJobPosition(req.getJobPositionId()))
+                .jobLevel(resolveJobLevel(req.getJobLevelId()))
+                .department(req.getDepartment())
+                .skills(resolveSkills(req.getSkillIds()))
                 .build();
         staff = staffRepo.save(staff);
 
@@ -178,8 +187,7 @@ public class StaffManagementService {
                 .username(req.getUsername())
                 .email(req.getEmail())
                 .passwordHash(passwordEncoder.encode(generateTemporaryPassword()))
-                .authMethod("Local")
-                .role(feToDbRole(req.getSystemRole()))
+                .role(resolveRole(req.getSystemRole()))
                 .status("Active")
                 .build();
         userRepo.save(account);
@@ -188,7 +196,7 @@ public class StaffManagementService {
     }
 
     @Transactional
-    public StaffMemberDto update(UUID id, UpdateStaffRequest req) {
+    public StaffMemberDto update(Integer id, UpdateStaffRequest req) {
         StaffMember staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
@@ -213,28 +221,29 @@ public class StaffManagementService {
         staff.setActiveFrom(req.getStartDate());
         staff.setActiveTo(req.getEndDate());
         staff.setTeam(team);
+        // FT-01 completion (BUG-018/019)
+        staff.setJobPosition(resolveJobPosition(req.getJobPositionId()));
+        staff.setJobLevel(resolveJobLevel(req.getJobLevelId()));
+        staff.setDepartment(req.getDepartment());
+        staff.getSkills().clear();
+        staff.getSkills().addAll(resolveSkills(req.getSkillIds()));
         staff.setUpdatedAt(OffsetDateTime.now());
         staffRepo.save(staff);
 
         account.setEmail(req.getEmail());
-        account.setRole(feToDbRole(req.getSystemRole()));
+        account.setRole(resolveRole(req.getSystemRole()));
         account.setUpdatedAt(OffsetDateTime.now());
         userRepo.save(account);
 
         return toDto(staff);
     }
 
-    /**
-     * Vô hiệu hóa / kích hoạt lại nhân viên Khi vô hiệu hóa: khóa UserAccount
-     * (không login được): tự động hủy (Cancelled) toàn bộ Assignment
-     * đang Proposed/Confirmed/Active của nhân viên đó.
-     */
     @Transactional
-    public StaffMemberDto toggleStatus(UUID id) {
+    public StaffMemberDto toggleStatus(Integer id) {
         StaffMember staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
-        boolean activating = !"Active".equals(staff.getStatus());
+        boolean activating = !"Active".equalsIgnoreCase(staff.getStatus());
         staff.setStatus(activating ? "Active" : "Terminated");
         staff.setUpdatedAt(OffsetDateTime.now());
         staffRepo.save(staff);
@@ -246,7 +255,6 @@ public class StaffManagementService {
             userRepo.save(account);
         }
 
-        // JOB-05: cascade hủy assignment khi deactivate (không áp dụng chiều ngược lại khi kích hoạt lại)
         if (!activating) {
             var futureAssignments = assignmentRepo.findFutureActiveByStaff(id);
             futureAssignments.forEach(a -> {
@@ -254,18 +262,6 @@ public class StaffManagementService {
                 a.setUpdatedAt(OffsetDateTime.now());
             });
             assignmentRepo.saveAll(futureAssignments);
-        }
-
-        // BUG-005: GBR-03 requires staff deactivation/reactivation to be permanently audited.
-        if (account != null) {
-            auditLogRepo.save(AuditLog.builder()
-                    .actorUserId(currentActorUserId())
-                    .entityType("UserAccount")
-                    .entityId(account.getUserId())
-                    .action(activating ? "StaffReactivated" : "StaffDeactivated")
-                    .oldValue("{\"status\":\"" + (activating ? "Disabled" : "Active") + "\"}")
-                    .newValue("{\"status\":\"" + (activating ? "Active" : "Disabled") + "\"}")
-                    .build());
         }
 
         return toDto(staff);

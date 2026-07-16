@@ -14,5 +14,5 @@ public class DictionaryRequest {
     String name;
 
     String description;
-    Short  sortOrder;   // chỉ dùng cho JobLevel
+    Integer sortOrder;   // chỉ dùng cho JobLevel
 }

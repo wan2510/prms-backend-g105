@@ -5,9 +5,7 @@ import lombok.Data;
 
 @Data
 public class ProposeResolutionRequest {
-
     @NotBlank
-    String resolutionType;
-    @NotBlank
+    String optionType;
     String description;
 }

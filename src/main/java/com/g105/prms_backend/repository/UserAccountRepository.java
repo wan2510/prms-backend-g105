@@ -3,20 +3,23 @@ package com.g105.prms_backend.repository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.g105.prms_backend.model.entity.UserAccount;
 
-public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
+public interface UserAccountRepository extends JpaRepository<UserAccount, Integer> {
 
-    Optional<UserAccount> findByUsernameAndDeletedFalse(String username);
+    @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role WHERE ua.username = :username AND ua.deleted = false")
+    Optional<UserAccount> findByUsernameAndDeletedFalse(@Param("username") String username);
 
-    Optional<UserAccount> findByEmailAndDeletedFalse(String email);
+    @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role WHERE ua.email = :email AND ua.deleted = false")
+    Optional<UserAccount> findByEmailAndDeletedFalse(@Param("email") String email);
 
-    Optional<UserAccount> findByStaff_StaffIdAndDeletedFalse(UUID staffId);
+    @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role WHERE ua.staff.staffId = :staffId AND ua.deleted = false")
+    Optional<UserAccount> findByStaff_StaffIdAndDeletedFalse(@Param("staffId") Integer staffId);
 
-    // BUG-003 / FDS JOB-01: scheduled auto-unlock — accounts still LOCKED after the grace period.
     List<UserAccount> findByStatusAndUpdatedAtBefore(String status, OffsetDateTime cutoff);
 }

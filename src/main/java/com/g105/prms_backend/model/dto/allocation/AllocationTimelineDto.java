@@ -1,7 +1,7 @@
 package com.g105.prms_backend.model.dto.allocation;
 
 import java.util.List;
-import java.util.UUID;
+
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AllocationTimelineDto {
-    private UUID staffId;
+    private Integer staffId;
     private String staffName;
     private int totalUtilization;
     private List<AssignmentBar> assignments;
@@ -23,8 +23,8 @@ public class AllocationTimelineDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class AssignmentBar {
-        private UUID assignmentId;
-        private UUID projectId;
+        private Long assignmentId;
+        private Long projectId;
         private String projectName;
         private int allocationPercent;
         private String startDate;

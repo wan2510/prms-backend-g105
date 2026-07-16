@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -29,7 +28,7 @@ public class AllocationService {
     private final AssignmentRepository assignmentRepo;
     private final StaffMemberRepository staffRepo;
     private final ProjectRepository projectRepo;
-    private final ConflictService conflictService; 
+    private final ConflictService conflictService;
 
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -61,7 +60,7 @@ public class AllocationService {
     public List<AllocationTimelineDto> getTimeline(String startDate, String endDate) {
         return staffRepo.findAll().stream().map(staff -> {
             BigDecimal totalAlloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
-            
+
             List<AllocationTimelineDto.AssignmentBar> bars = assignmentRepo.findActiveByStaff(staff.getStaffId()).stream()
                 .map(a -> AllocationTimelineDto.AssignmentBar.builder()
                     .assignmentId(a.getAssignmentId())
@@ -92,26 +91,24 @@ public class AllocationService {
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);
 
-        String dbStatus = "Active"; 
-
+        // DB CHECK chk_alloc_status: PROPOSED/CONFIRMED/ACTIVE/COMPLETED/CANCELLED (uppercase)
         com.g105.prms_backend.model.entity.Assignment assignment = com.g105.prms_backend.model.entity.Assignment.builder()
-            .assignmentId(UUID.randomUUID())
             .staff(staff)
             .project(project)
             .allocationPercent(BigDecimal.valueOf(req.getAllocationPercent()))
             .startDate(start)
             .endDate(end)
-            .status(dbStatus)
+            .status("ACTIVE")
+            .azureSyncStatus("NOT_REQUIRED")
             .build();
 
         assignmentRepo.save(assignment);
-        
-        // Quét tự động kích hoạt tạo conflict case
+
         conflictService.checkAndCreateConflictCase(req.getStaffId());
     }
 
     @Transactional
-    public void updateAllocation(UUID id, CreateAllocationRequest req) {
+    public void updateAllocation(Long id, CreateAllocationRequest req) {
         var assignment = assignmentRepo.findById(id)
             .orElseThrow(() -> new AppException("Không tìm thấy bản ghi phân bổ có ID: " + id, HttpStatus.NOT_FOUND));
 
@@ -128,16 +125,15 @@ public class AllocationService {
         assignment.setAllocationPercent(BigDecimal.valueOf(req.getAllocationPercent()));
         assignment.setStartDate(start);
         assignment.setEndDate(end);
-        assignment.setStatus("Active"); 
+        assignment.setStatus("ACTIVE");
 
         assignmentRepo.save(assignment);
-        
-        // Quét tự động cập nhật lại trạng thái quá tải
+
         conflictService.checkAndCreateConflictCase(req.getStaffId());
     }
 
     @Transactional
-    public void deleteAllocation(UUID id) {
+    public void deleteAllocation(Long id) {
         assignmentRepo.deleteById(id);
     }
 

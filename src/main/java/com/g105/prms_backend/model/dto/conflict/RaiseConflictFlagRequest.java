@@ -5,7 +5,7 @@ import lombok.Data;
 /* Staff tự báo cáo vấn đề workload/conflict của chính mình. */
 @Data
 public class RaiseConflictFlagRequest {
-    // OverAllocation | ScheduleOverlap | SkillMismatch | LeaveConflict | Other 
+    // OverAllocation | ScheduleOverlap | SkillMismatch | LeaveConflict | Other
     @NotBlank String conflictType;
     @NotBlank String description;
 }

@@ -2,13 +2,18 @@ package com.g105.prms_backend.model.entity;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -18,24 +23,68 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-@Entity @Table(name = "StaffMember")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "staff_member")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class StaffMember {
-    @Id @Column(name = "staff_id") UUID staffId;
-    @Column(name = "full_name",    nullable = false) String fullName;
-    @Column(name = "contract_type") String contractType;
-    @Column(name = "active_from")  LocalDate activeFrom;
-    @Column(name = "active_to")    LocalDate activeTo;
-    @Column(name = "status")       String status;
-    @Column(name = "is_deleted")   boolean deleted;
-    @Column(name = "created_at")   OffsetDateTime createdAt;
-    @Column(name = "updated_at")   OffsetDateTime updatedAt;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "staff_id")
+    private Integer staffId;
+
+    @Column(name = "full_name", nullable = false, length = 200)
+    private String fullName;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "team_id") Team team;
+    @JoinColumn(name = "team_id")
+    private Team team;
 
-    @PrePersist void prePersist() {
-        if (staffId == null) staffId = UUID.randomUUID();
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "job_position_id")
+    private JobPosition jobPosition;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "job_level_id")
+    private JobLevel jobLevel;
+
+    // Bộ phận: text tự do (HR nhập tay, không phải dictionary có sẵn) - khớp đúng
+    // field "department" (string) mà HREmployeesPage.jsx đang gửi/đọc.
+    @Column(name = "department", length = 150)
+    private String department;
+
+    // Kỹ năng: nhiều-nhiều với skill_set, qua bảng phụ staff_member_skillset.
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "staff_member_skillset", joinColumns = @JoinColumn(name = "staff_id"), inverseJoinColumns = @JoinColumn(name = "skill_id"))
+    @Builder.Default
+    private Set<Skillset> skills = new HashSet<>();
+
+    @Column(name = "contract_type", nullable = false, length = 30)
+    private String contractType;
+
+    @Column(name = "active_from")
+    private LocalDate activeFrom;
+
+    @Column(name = "active_to")
+    private LocalDate activeTo;
+
+    @Column(name = "status", nullable = false, length = 30)
+    private String status;
+
+    @Column(name = "deleted", nullable = false)
+    private boolean deleted;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
+
+    @PrePersist
+    void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
     }
 }

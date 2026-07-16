@@ -5,7 +5,6 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -48,7 +47,7 @@ public class ResourceInventoryService {
             else if (allocVal > 0) calculatedStatus = "allocated";
             
             // Giả lập trạng thái nghỉ phép nếu trạng thái nhân sự trong DB là OnLeave
-            if ("OnLeave".equalsIgnoreCase(staff.getStatus())) {
+            if ("ON_LEAVE".equalsIgnoreCase(staff.getStatus())) {
                 calculatedStatus = "on_leave";
             }
 
@@ -100,7 +99,7 @@ public class ResourceInventoryService {
                 .build();
     }
 
-    public ResourceDetailDto getResourceDetail(UUID id) {
+    public ResourceDetailDto getResourceDetail(Integer id) {
         StaffMember staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
@@ -141,7 +140,7 @@ public class ResourceInventoryService {
     }
 
     @Transactional
-    public void updateResource(UUID id, UpdateResourceRequest req) {
+    public void updateResource(Integer id, UpdateResourceRequest req) {
         StaffMember staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         

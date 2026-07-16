@@ -1,7 +1,7 @@
 package com.g105.prms_backend.model.dto.resource;
 
 import java.util.List;
-import java.util.UUID;
+
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ResourceInventoryDto {
-    private UUID id;
+    private Integer id;
     private String name;
     private String email;
     private String department;

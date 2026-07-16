@@ -1,6 +1,6 @@
 package com.g105.prms_backend.model.dto.allocation;
 
-import java.util.UUID;
+
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -15,10 +15,10 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CreateAllocationRequest {
     @NotNull(message = "Nhân viên không được để trống")
-    private UUID staffId;
+    private Integer staffId;
     
     @NotNull(message = "Dự án không được để trống")
-    private UUID projectId;
+    private Long projectId;
     
     @NotBlank(message = "Ngày bắt đầu không được để trống")
     private String startDate;

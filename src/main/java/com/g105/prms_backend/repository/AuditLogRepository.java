@@ -8,8 +8,7 @@ import org.springframework.data.repository.query.Param;
 import com.g105.prms_backend.model.entity.AuditLog;
 
 import java.time.OffsetDateTime;
-import java.util.UUID;
-public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
+public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     Page<AuditLog> findAllByOrderByTimestampDesc(Pageable pageable);
 
     @Query("SELECT COUNT(a) FROM AuditLog a WHERE a.timestamp >= :start AND a.timestamp < :end")

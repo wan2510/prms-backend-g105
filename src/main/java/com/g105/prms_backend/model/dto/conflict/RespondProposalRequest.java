@@ -5,8 +5,7 @@ import lombok.Data;
 
 @Data
 public class RespondProposalRequest {
-
     @NotBlank
-    String action;
+    String action; // Accept | Reject
     String counterComment;
 }

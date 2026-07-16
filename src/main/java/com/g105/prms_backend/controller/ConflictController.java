@@ -1,7 +1,7 @@
 package com.g105.prms_backend.controller;
 
 import java.util.List;
-import java.util.UUID;
+
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -43,26 +43,26 @@ public class ConflictController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD')")
-    public ConflictCaseDto detail(@PathVariable UUID id) { 
+    public ConflictCaseDto detail(@PathVariable Long id) { 
         return svc.detail(id); 
     }
 
     @PostMapping("/{id}/analyse")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
-    public ResponseEntity<Void> analyse(@PathVariable UUID id) {
+    public ResponseEntity<Void> analyse(@PathVariable Long id) {
         svc.analyse(id); 
         return ResponseEntity.ok().build();
     }
 
     @GetMapping("/analysis/staff/{staffId}")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
-    public AllocationAnalysisDto analysis(@PathVariable UUID staffId) {
+    public AllocationAnalysisDto analysis(@PathVariable Integer staffId) {
         return svc.analysis(staffId);
     }
 
     @PostMapping("/{id}/proposals")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
-    public ResponseEntity<Void> propose(@PathVariable UUID id,
+    public ResponseEntity<Void> propose(@PathVariable Long id,
                                         @Valid @RequestBody ProposeResolutionRequest req) {
         svc.propose(id, req); 
         return ResponseEntity.ok().build();
@@ -70,7 +70,7 @@ public class ConflictController {
 
     @PatchMapping("/{caseId}/proposals/{proposalId}/respond")
     @PreAuthorize("hasAnyRole('PROJECT_MANAGER','TEAM_LEAD')")
-    public ResponseEntity<Void> respond(@PathVariable UUID caseId, @PathVariable UUID proposalId,
+    public ResponseEntity<Void> respond(@PathVariable Long caseId, @PathVariable Long proposalId,
                                         @Valid @RequestBody RespondProposalRequest req) {
         svc.respond(caseId, proposalId, req); 
         return ResponseEntity.ok().build();
@@ -78,7 +78,7 @@ public class ConflictController {
 
     @PostMapping("/{id}/close")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
-    public ResponseEntity<Void> close(@PathVariable UUID id,
+    public ResponseEntity<Void> close(@PathVariable Long id,
                                       @Valid @RequestBody CloseConflictRequest req) {
         svc.close(id, req); 
         return ResponseEntity.ok().build();

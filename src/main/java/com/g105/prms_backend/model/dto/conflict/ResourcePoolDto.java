@@ -1,6 +1,6 @@
 package com.g105.prms_backend.model.dto.conflict;
 
-import java.util.UUID;
+
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ResourcePoolDto {
 
-    private UUID id;
+    private Long id;
     private String name;
     private String role;
     private String level;

@@ -1,6 +1,6 @@
 package com.g105.prms_backend.controller;
 
-import java.util.UUID;
+
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,7 +28,7 @@ public class AssignmentController {
 
     @PatchMapping("/{assignmentId}")
     public ResponseEntity<Void> updateAssignment(
-            @PathVariable UUID assignmentId,
+            @PathVariable Long assignmentId,
             @Valid @RequestBody UpdateAssignmentRequest req) {
         assignmentService.updateAssignment(assignmentId, req);
         return ResponseEntity.ok().build();
@@ -36,7 +36,7 @@ public class AssignmentController {
 
     @PostMapping("/{assignmentId}/substitute")
     public ResponseEntity<Void> substituteAssignment(
-            @PathVariable UUID assignmentId,
+            @PathVariable Long assignmentId,
             @Valid @RequestBody SubstituteAssignmentRequest req) {
         assignmentService.substituteAssignment(assignmentId, req);
         return ResponseEntity.ok().build();

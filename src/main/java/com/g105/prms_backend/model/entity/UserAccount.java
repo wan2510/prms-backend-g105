@@ -1,13 +1,15 @@
 package com.g105.prms_backend.model.entity;
 
 import java.time.OffsetDateTime;
-import java.util.UUID;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -17,26 +19,57 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-@Entity @Table(name = "UserAccount")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "user_account")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class UserAccount {
-    @Id @Column(name = "user_id") UUID userId;
-    @Column(name = "username", nullable = false, unique = true) String username;
-    @Column(name = "email",    nullable = false, unique = true) String email;
-    @Column(name = "password_hash") String passwordHash;
-    @Column(name = "auth_method")   String authMethod;
-    @Column(name = "role")          String role;   // matches DB CHECK values
-    @Column(name = "status")        String status;
-    @Column(name = "failed_login_count") short failedLoginCount;
-    @Column(name = "is_deleted")    boolean deleted;
-    @Column(name = "created_at")    OffsetDateTime createdAt;
-    @Column(name = "updated_at")    OffsetDateTime updatedAt;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "user_id")
+    private Integer userId;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "staff_id", nullable = false) StaffMember staff;
+    @JoinColumn(name = "staff_id", unique = true)
+    private StaffMember staff;
 
-    @PrePersist void prePersist() {
-        if (userId == null) userId = UUID.randomUUID();
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "role_id", nullable = false)
+    private Role role;
+
+    @Column(name = "username", nullable = false, unique = true, length = 100)
+    private String username;
+
+    @Column(name = "email", nullable = false, unique = true, length = 254)
+    private String email;
+
+    @Column(name = "password_hash", length = 512)
+    private String passwordHash;
+
+    @Column(name = "status", nullable = false, length = 30)
+    private String status;
+
+    @Column(name = "failed_login_count", nullable = false)
+    private int failedLoginCount;
+
+    // Cần cho AuthService (auto-unlock theo thời gian khoá) - đã bị thiếu ở bản entity hiện tại.
+    @Column(name = "last_login_at")
+    private OffsetDateTime lastLoginAt;
+
+    @Column(name = "deleted", nullable = false)
+    private boolean deleted;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
+
+    @PrePersist
+    void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
     }
 }

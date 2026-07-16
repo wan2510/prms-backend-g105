@@ -43,7 +43,7 @@ public class AdminDashboardService {
     private AuditLogDto toDto(AuditLog a) {
         return AuditLogDto.builder()
             .auditId(a.getAuditId())
-            .actorUserId(a.getActorUserId())
+            .actorUserId(a.getActorAccount() != null ? a.getActorAccount().getUserId() : null)
             .entityType(a.getEntityType())
             .entityId(a.getEntityId())
             .action(a.getAction())

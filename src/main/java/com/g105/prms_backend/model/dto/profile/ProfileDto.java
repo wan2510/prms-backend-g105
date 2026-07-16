@@ -1,14 +1,14 @@
 package com.g105.prms_backend.model.dto.profile;
 
 import java.time.LocalDate;
-import java.util.UUID;
+
 
 import lombok.Builder;
 import lombok.Data;
 
 @Data @Builder
 public class ProfileDto {
-    UUID staffId;
+    Integer staffId;
     String fullName;
     String email;
     String username;

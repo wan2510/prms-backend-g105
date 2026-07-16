@@ -8,7 +8,7 @@ import org.springframework.http.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
-import java.util.UUID;
+
 
 @RestController
 @RequestMapping("/api/admin/project-types")
@@ -26,12 +26,12 @@ public class ProjectTypeController {
     }
 
     @PutMapping("/{id}")
-    public DictionaryItemDto update(@PathVariable UUID id, @Valid @RequestBody DictionaryRequest req) {
+    public DictionaryItemDto update(@PathVariable Integer id, @Valid @RequestBody DictionaryRequest req) {
         return svc.updateProjectType(id, req);
     }
 
     @PatchMapping("/{id}/toggle")
-    public ResponseEntity<Void> toggle(@PathVariable UUID id) {
+    public ResponseEntity<Void> toggle(@PathVariable Integer id) {
         svc.toggleProjectType(id); return ResponseEntity.ok().build();
     }
 }
