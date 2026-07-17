@@ -2,7 +2,6 @@ package com.g105.prms_backend.controller;
 
 import java.util.List;
 
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -35,7 +34,7 @@ public class AllocationController {
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) String search) {
-        return ResponseEntity.ok(svc.getAllocations(projectId, page, search));
+        return ResponseEntity.ok(svc.getAllocations(projectId, search));
     }
 
     @GetMapping("/api/allocations/timeline")

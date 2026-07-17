@@ -1,15 +1,14 @@
 package com.g105.prms_backend.service;
 
-import java.util.List;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.requirement.CreateResourceRequirementRequest;
@@ -17,24 +16,40 @@ import com.g105.prms_backend.model.dto.requirement.HiringDecisionRequest;
 import com.g105.prms_backend.model.dto.requirement.HiringRequestDto;
 import com.g105.prms_backend.model.dto.requirement.HrStatusUpdateRequest;
 import com.g105.prms_backend.model.entity.HiringRequest;
+import com.g105.prms_backend.model.entity.JobLevel;
+import com.g105.prms_backend.model.entity.Skillset;
 import com.g105.prms_backend.repository.HiringRequestRepository;
+import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
-import com.g105.prms_backend.repository.UserAccountRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * UC-49 (Create Hiring Request, RM), UC-50 (Approve, Director), UC-51 (View,
+ * RM/HR/Director) — SCR-25.
+ *
+ * Reworked against the documentation:
+ * - UC-49 BR-01: headcount must be positive (was silently coerced with
+ *   Math.max) and the request must reference >=1 required Skillset.
+ * - UC-49 AF-02: duplicate PENDING request for the same position triggers a
+ *   409 warning unless the RM confirms the duplicate.
+ * - UC-51 BR-01: RM sees only their own requests; HR/Director see all.
+ */
 @Service
 @RequiredArgsConstructor
 public class ResourceRequirementService {
 
     private final HiringRequestRepository hiringRequestRepo;
     private final JobPositionRepository jobPositionRepo;
-    private final UserAccountRepository userRepo;
+    private final JobLevelRepository jobLevelRepo;
+    private final SkillsetRepository skillsetRepo;
+    private final CurrentUserService currentUser;
+    private final AuditService auditService;
 
-    private com.g105.prms_backend.model.entity.StaffMember currentStaff() {
-        String username = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepo.findByUsernameAndDeletedFalse(username)
-            .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED)).getStaff();
+    private void audit(String action, Long hiringRequestId, String oldValue, String newValue) {
+        auditService.log(currentUser.getAccount(), "HiringRequest", hiringRequestId,
+                action, oldValue, newValue);
     }
 
     public List<HiringRequest> getRequirements(String status) {
@@ -44,36 +59,72 @@ public class ResourceRequirementService {
         return hiringRequestRepo.findAllByOrderByCreatedAtDesc();
     }
 
+    /** UC-49 — RM submits a hiring request (status PENDING). */
     @Transactional
     public HiringRequest createRequirement(CreateResourceRequirementRequest req) {
-        if (req.getJobPositionId() == null) {
-            throw new AppException("jobPositionId là bắt buộc (hiring_request.job_position_id NOT NULL)", HttpStatus.BAD_REQUEST);
-        }
         var jobPosition = jobPositionRepo.findById(req.getJobPositionId())
-            .orElseThrow(() -> new AppException("Không tìm thấy vị trí công việc", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy vị trí công việc",
+                        HttpStatus.NOT_FOUND));
 
+        // UC-49 BR-01: at least one required Skillset, matched by name against the
+        // active dictionary (FE sends skillName/level/quantity — contract preserved).
+        var activeSkills = skillsetRepo.findByActiveTrueOrderByName();
+        Set<Skillset> skills = new HashSet<>();
+        for (var s : req.getSkills()) {
+            skills.add(activeSkills.stream()
+                    .filter(k -> k.getName().equalsIgnoreCase(s.getSkillName().trim()))
+                    .findFirst()
+                    .orElseThrow(() -> new AppException(
+                            "Kỹ năng không tồn tại trong từ điển: " + s.getSkillName(),
+                            HttpStatus.NOT_FOUND)));
+        }
+
+        // UC-49 AF-02: warn on duplicate PENDING request for the same position
+        var rm = currentUser.getStaff();
+        if (!req.isConfirmDuplicate()
+                && hiringRequestRepo.existsPendingForRmAndPosition(rm.getStaffId(),
+                        jobPosition.getJobPositionId())) {
+            throw new AppException(
+                    "Bạn đã có một yêu cầu tuyển dụng đang chờ cho vị trí này. "
+                            + "Gửi lại với confirmDuplicate=true để tạo yêu cầu trùng lặp có chủ đích.",
+                    HttpStatus.CONFLICT);
+        }
+
+        // Fold title/priority/neededBy/project into `reason` — same convention as
+        // ResourceRequestService (hiring_request has no dedicated columns for these).
         String reason = String.format(
-            "%s%nƯu tiên: %s%nCần trước: %s%nLý do: %s",
-            req.getTitle() != null ? req.getTitle() : "",
-            req.getPriority() != null ? req.getPriority().toUpperCase() : "MEDIUM",
-            req.getNeededBy() != null ? req.getNeededBy().toString() : "N/A",
-            req.getJustification() != null ? req.getJustification() : "");
+                "%s%nƯu tiên: %s%nCần trước: %s%nDự án: %s%nLý do: %s",
+                req.getTitle() != null ? req.getTitle() : "",
+                req.getPriority() != null ? req.getPriority().toUpperCase() : "MEDIUM",
+                req.getNeededBy() != null ? req.getNeededBy().toString() : "N/A",
+                req.getProjectId() != null ? "#" + req.getProjectId() : "N/A",
+                req.getJustification());
+
+        JobLevel jobLevel = null;
+        if (req.getJobLevelId() != null) {
+            jobLevel = jobLevelRepo.findById(req.getJobLevelId())
+                    .orElseThrow(() -> new AppException("Không tìm thấy level", HttpStatus.NOT_FOUND));
+        }
 
         HiringRequest hr = HiringRequest.builder()
-            .requestedByRm(currentStaff())
-            .jobPosition(jobPosition)
-            .quantity(Math.max(req.getHeadcount(), 1))
-            .reason(reason)
-            .status("PENDING")
-            .build();
+                .requestedByRm(rm)
+                .jobPosition(jobPosition)
+                .jobLevel(jobLevel)
+                .quantity(req.getHeadcount())
+                .reason(reason)
+                .status("PENDING")
+                .requiredSkills(skills)
+                .build();
 
-        return hiringRequestRepo.save(hr);
+        HiringRequest saved = hiringRequestRepo.save(hr);
+        audit("CREATE", saved.getHiringRequestId(), null, "{\"status\":\"PENDING\"}");
+        return saved;
     }
 
     @Transactional
     public void submitRequirement(Long id) {
-        // hiring_request has no DRAFT stage; creation already sets PENDING, so this is a no-op
-        // kept only to preserve the existing API surface.
+        // hiring_request has no DRAFT stage; creation already sets PENDING, so this
+        // is a no-op kept only to preserve the existing API surface.
         if (!hiringRequestRepo.existsById(id)) {
             throw new AppException("Không tìm thấy bản ghi yêu cầu tuyển dụng", HttpStatus.NOT_FOUND);
         }
@@ -82,65 +133,94 @@ public class ResourceRequirementService {
     @Transactional
     public void recallRequirement(Long id) {
         HiringRequest hr = hiringRequestRepo.findById(id)
-            .orElseThrow(() -> new AppException("Không tìm thấy bản ghi yêu cầu tuyển dụng", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy bản ghi yêu cầu tuyển dụng",
+                        HttpStatus.NOT_FOUND));
         hr.setStatus("CANCELLED");
         hiringRequestRepo.save(hr);
     }
 
-    // ── BF-08 / FT-16 / FT-17 / SCR-25 / SCR-26 ─────────────────────────────
-    // Dùng bởi HiringRequirementController (/api/hiring-requirements), tách
-    // riêng khỏi luồng cũ ở trên để không ảnh hưởng tính năng RM đang chạy.
-
     public HiringRequestDto toDto(HiringRequest hr) {
         return HiringRequestDto.builder()
-            .id(hr.getHiringRequestId())
-            .jobPositionName(hr.getJobPosition() != null ? hr.getJobPosition().getName() : null)
-            .jobLevelName(hr.getJobLevel() != null ? hr.getJobLevel().getName() : null)
-            .quantity(hr.getQuantity())
-            .reason(hr.getReason())
-            .status(hr.getStatus())
-            .requestedByName(hr.getRequestedByRm() != null ? hr.getRequestedByRm().getFullName() : null)
-            .approvedByDirectorName(hr.getApprovedByDirector() != null ? hr.getApprovedByDirector().getFullName() : null)
-            .decisionReason(hr.getDecisionReason())
-            .decidedAt(hr.getDecidedAt())
-            .createdAt(hr.getCreatedAt())
-            .build();
+                .id(hr.getHiringRequestId())
+                .jobPositionName(hr.getJobPosition() != null ? hr.getJobPosition().getName() : null)
+                .jobLevelName(hr.getJobLevel() != null ? hr.getJobLevel().getName() : null)
+                .requiredSkillNames(hr.getRequiredSkills() != null
+                        ? hr.getRequiredSkills().stream().map(Skillset::getName)
+                                .collect(Collectors.toList())
+                        : List.of())
+                .quantity(hr.getQuantity())
+                .reason(hr.getReason())
+                .status(hr.getStatus())
+                .requestedByName(hr.getRequestedByRm() != null
+                        ? hr.getRequestedByRm().getFullName() : null)
+                .approvedByDirectorName(hr.getApprovedByDirector() != null
+                        ? hr.getApprovedByDirector().getFullName() : null)
+                .decisionReason(hr.getDecisionReason())
+                .decidedAt(hr.getDecidedAt())
+                .createdAt(hr.getCreatedAt())
+                .build();
     }
 
+    /** Kept for DirectorDashboardService and HR/Director listing (all records). */
     public List<HiringRequestDto> listDto() {
         return hiringRequestRepo.findAllByOrderByCreatedAtDesc().stream()
-            .map(this::toDto).collect(Collectors.toList());
+                .map(this::toDto).collect(Collectors.toList());
     }
 
-    /** Director duyệt/từ chối (FT-16). Chỉ áp dụng khi đang PENDING. */
+    /**
+     * UC-51 BR-01 — role-scoped listing with optional status filter:
+     * RM sees only their own submissions; HR and Director see all.
+     */
+    public List<HiringRequestDto> listFor(boolean rmScope, String status) {
+        List<HiringRequest> base = rmScope
+                ? hiringRequestRepo.findByRequestedByRm_StaffIdOrderByCreatedAtDesc(
+                        currentUser.getStaff().getStaffId())
+                : hiringRequestRepo.findAllByOrderByCreatedAtDesc();
+        return base.stream()
+                .filter(h -> status == null || status.isBlank()
+                        || h.getStatus() != null && h.getStatus().equalsIgnoreCase(status))
+                .map(this::toDto)
+                .collect(Collectors.toList());
+    }
+
+    /** UC-50 — Director approves/rejects; only PENDING may be decided (BR-01). */
     @Transactional
     public HiringRequestDto decide(Long id, HiringDecisionRequest req) {
         HiringRequest hr = hiringRequestRepo.findById(id)
-            .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng",
+                        HttpStatus.NOT_FOUND));
         if (!"PENDING".equalsIgnoreCase(hr.getStatus())) {
-            throw new AppException("Yêu cầu đã được xử lý trước đó, không thể duyệt lại", HttpStatus.CONFLICT);
+            throw new AppException("This request has already been decided.", HttpStatus.CONFLICT);
         }
+        String oldStatus = hr.getStatus();
         hr.setStatus(req.getDecision());
         hr.setDecisionReason(req.getReason());
         hr.setDecidedAt(OffsetDateTime.now());
-        hr.setApprovedByDirector(currentStaff());
+        hr.setApprovedByDirector(currentUser.getStaff());
         hr.setUpdatedAt(OffsetDateTime.now());
-        return toDto(hiringRequestRepo.save(hr));
+        HiringRequestDto dto = toDto(hiringRequestRepo.save(hr));
+        audit("DIRECTOR_DECISION", id, oldStatus,
+                req.getDecision() + (req.getReason() != null ? " — " + req.getReason() : ""));
+        return dto;
     }
 
-    /** HR cập nhật tiến độ tuyển dụng sau khi đã được duyệt (FT-17, SCR-26). */
+    /** FT-17 / SCR-25 — HR updates recruitment progress after approval. */
     @Transactional
     public HiringRequestDto updateHrStatus(Long id, HrStatusUpdateRequest req) {
         HiringRequest hr = hiringRequestRepo.findById(id)
-            .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng",
+                        HttpStatus.NOT_FOUND));
         Set<String> allowedFrom = Set.of("APPROVED", "INPROGRESS");
         if (!allowedFrom.contains(hr.getStatus() == null ? "" : hr.getStatus().toUpperCase())) {
             throw new AppException(
-                "Chỉ cập nhật được khi yêu cầu đã được Director duyệt (APPROVED/INPROGRESS)",
-                HttpStatus.CONFLICT);
+                    "Chỉ cập nhật được khi yêu cầu đã được Director duyệt (APPROVED/INPROGRESS)",
+                    HttpStatus.CONFLICT);
         }
+        String oldStatus = hr.getStatus();
         hr.setStatus(req.getStatus());
         hr.setUpdatedAt(OffsetDateTime.now());
-        return toDto(hiringRequestRepo.save(hr));
+        HiringRequestDto dto = toDto(hiringRequestRepo.save(hr));
+        audit("HR_STATUS_UPDATE", id, oldStatus, req.getStatus());
+        return dto;
     }
 }

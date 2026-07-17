@@ -43,10 +43,6 @@ public class StaffSelfService {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * Việc đang/sắp diễn ra (dùng cho phần "Lịch phân công" gộp chung, xem giải
-     * thích ở FE).
-     */
     public List<MyAssignmentDto> getMyUpcomingAssignments() {
         LocalDate today = LocalDate.now();
         return getMyAssignments().stream()

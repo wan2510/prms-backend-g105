@@ -35,10 +35,9 @@ public class ResourceInventoryController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String skill,
             @RequestParam(required = false) String department,
-            @RequestParam(required = false) String position,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "15") int size) {
-        return ResponseEntity.ok(svc.getResources(search, status, skill, department, position, page, size));
+        return ResponseEntity.ok(svc.getResources(search, status, skill, department, page, size));
     }
 
     @GetMapping("/{id}")

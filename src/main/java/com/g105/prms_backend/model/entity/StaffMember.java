@@ -39,6 +39,17 @@ public class StaffMember {
     @Column(name = "full_name", nullable = false, length = 200)
     private String fullName;
 
+    // UC-01 BR-01 / UC-14 BR-01: Employee Code — required on the HR form, unique
+    // across all StaffMember records. Nullable at DB level because legacy rows
+    // predate the column; uniqueness is enforced app-side
+    // (StaffMemberRepository.findByEmployeeCodeIgnoreCaseAndDeletedFalse).
+    @Column(name = "employee_code", length = 20, unique = true)
+    private String employeeCode;
+
+    // FDS SCR-07 personal info panel (Name, Email, Phone, Team).
+    @Column(name = "phone", length = 20)
+    private String phone;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "team_id")
     private Team team;

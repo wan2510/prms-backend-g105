@@ -10,4 +10,22 @@ import com.g105.prms_backend.model.entity.HiringRequest;
 public interface HiringRequestRepository extends JpaRepository<HiringRequest, Long> {
     List<HiringRequest> findByStatusIgnoreCaseOrderByCreatedAtDesc(String status);
     List<HiringRequest> findAllByOrderByCreatedAtDesc();
+
+    /** UC-51 BR-01: RM sees only the requests they submitted. */
+    List<HiringRequest> findByRequestedByRm_StaffIdOrderByCreatedAtDesc(Integer staffId);
+
+    /** UC-49 AF-02: duplicate-PENDING warning for the same RM + job position. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COUNT(h) > 0 FROM HiringRequest h "
+            + "WHERE h.requestedByRm.staffId = :rmStaffId "
+            + "AND h.jobPosition.jobPositionId = :jobPositionId "
+            + "AND UPPER(h.status) = 'PENDING'")
+    boolean existsPendingForRmAndPosition(
+            @org.springframework.data.repository.query.Param("rmStaffId") Integer rmStaffId,
+            @org.springframework.data.repository.query.Param("jobPositionId") Integer jobPositionId);
+
+    /** HR dashboard: approved/in-progress requests awaiting HR recruitment action. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COUNT(h) FROM HiringRequest h WHERE UPPER(h.status) IN ('APPROVED','INPROGRESS')")
+    long countAwaitingHrAction();
 }

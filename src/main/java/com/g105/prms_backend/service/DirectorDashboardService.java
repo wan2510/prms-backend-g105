@@ -14,11 +14,6 @@ import com.g105.prms_backend.repository.StaffMemberRepository;
 
 import lombok.RequiredArgsConstructor;
 
-/**
- * BF-09 "Periodic Resource Reporting" cấp Director — tổng hợp centre-wide,
- * KHÔNG dùng lại /api/conflicts/dashboard/* (những endpoint đó scoped theo
- * RM, xem ghi chú trong ConflictService/ConflictController).
- */
 @Service
 @RequiredArgsConstructor
 public class DirectorDashboardService {

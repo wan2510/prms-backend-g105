@@ -14,7 +14,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.g105.prms_backend.exception.AppException;
-import com.g105.prms_backend.model.dto.conflict.*;
+import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
+import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
+import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
+import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
+import com.g105.prms_backend.model.dto.conflict.ProposalDto;
+import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
+import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
+import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
+import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.ConflictCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
@@ -29,11 +38,6 @@ import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;
 
-/**
- * Conflict + Resolution-Proposal workflow (original design, restored to match
- * the DB actually used: conflict_case / resolution_proposal). Escalation is a
- * SEPARATE table/entity (EscalationCase) handled by EscalationService.
- */
 @Service @RequiredArgsConstructor
 public class ConflictService {
 
@@ -125,8 +129,7 @@ public class ConflictService {
             cases = conflictRepo.findByPmStaffId(currentStaff().getStaffId());
         } else if ("TEAM_LEAD".equals(role)) {
             cases = conflictRepo.findByTeamLeadStaffId(currentStaff().getStaffId());
-        } else if ("DIRECTOR".equals(role)) {
-            // SCR-20: Director xem toàn bộ conflict case, không giới hạn theo team/project.
+        } else if ("DIRECTOR".equals(role) || "HR".equals(role)) {
             cases = status != null && !status.isBlank()
                 ? conflictRepo.findByStatusOrderByDetectedAtDesc(status)
                 : conflictRepo.findAllByOrderByDetectedAtDesc();

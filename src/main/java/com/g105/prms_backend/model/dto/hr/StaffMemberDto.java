@@ -3,30 +3,53 @@ package com.g105.prms_backend.model.dto.hr;
 import java.time.LocalDate;
 import java.util.List;
 
-import lombok.Builder;
-import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
-@Data
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/** SCR-06/SCR-07 staff row/detail shape. */
+@Getter
+@Setter
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class StaffMemberDto {
 
-    Integer id;
-    String fullName;
-    String email;
-    String username;
-    String team;
-    Integer teamId;
-    String contractType;
-    LocalDate startDate;
-    LocalDate endDate;
-    String systemRole;
-    String status;
+    private Integer id;
+    private String employeeCode;
+    private String fullName;
+    private String email;
+    private String username;
+    private String phone;
 
-    Integer jobPositionId;
-    String jobPositionName;
-    Integer jobLevelId;
-    String jobLevelName;
-    String department;
-    List<Integer> skillIds;
-    List<String> skillNames;
+    private String team;
+    private Integer teamId;
+    private String department;
+
+    private Integer jobPositionId;
+    private String jobPositionName;
+    private Integer jobLevelId;
+    private String jobLevelName;
+
+    private List<Integer> skillIds;
+    private List<String> skillNames;
+
+    private String contractType;
+    private LocalDate startDate;
+    private LocalDate endDate;
+
+    private String systemRole;
+    private String status;
+
+    /**
+     * Populated ONCE in the create response so HR can hand the credentials to
+     * the new staff member (the hash is otherwise unrecoverable). Never
+     * persisted, never returned by any other endpoint.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String temporaryPassword;
 }

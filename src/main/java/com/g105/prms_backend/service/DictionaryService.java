@@ -2,7 +2,6 @@ package com.g105.prms_backend.service;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -126,9 +125,10 @@ public class DictionaryService {
 
     public List<DictionaryItemDto> getJobLevels() {
         return jobLevelRepo.findAllByOrderBySortOrderAsc().stream()
+            .filter(JobLevel::isActive)
             .map(e -> DictionaryItemDto.builder()
                 .id(e.getJobLevelId()).code(e.getCode()).name(e.getName())
-                .description(e.getDescription()).sortOrder(e.getSortOrder())
+                .description(e.getDescription()).sortOrder(e.getSortOrder()).active(e.isActive())
                 .createdAt(e.getCreatedAt()).updatedAt(e.getUpdatedAt()).build())
             .collect(Collectors.toList());
     }
@@ -160,12 +160,13 @@ public class DictionaryService {
             .createdAt(saved.getCreatedAt()).updatedAt(saved.getUpdatedAt()).build();
     }
 
-    // JobLevel không có is_active — xóa hẳn (nhưng chỉ khi không có FK reference)
     @Transactional
     public void deleteJobLevel(Integer id) {
-        if (!jobLevelRepo.existsById(id))
-            throw new AppException("JobLevel not found", HttpStatus.NOT_FOUND);
-        jobLevelRepo.deleteById(id);
+        var e = jobLevelRepo.findById(id)
+            .orElseThrow(() -> new AppException("JobLevel not found", HttpStatus.NOT_FOUND));
+        e.setActive(false);
+        e.setUpdatedAt(OffsetDateTime.now());
+        jobLevelRepo.save(e);
     }
 
     // ── ProjectType ───────────────────────────────────────

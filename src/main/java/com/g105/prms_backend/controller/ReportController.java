@@ -49,8 +49,9 @@ public class ReportController {
         return svc.detail(id);
     }
 
+    // UC-41 Allowed Roles: Teamlead, RM, PM, HR (was TL/PM only)
     @PostMapping
-    @PreAuthorize("hasAnyRole('TEAM_LEAD','PROJECT_MANAGER')")
+    @PreAuthorize("hasAnyRole('TEAM_LEAD','PROJECT_MANAGER','RESOURCE_MANAGER','HR')")
     public ResponseEntity<ReportDto> create(@Valid @RequestBody CreateReportRequest req) {
         return ResponseEntity.ok(svc.create(req));
     }

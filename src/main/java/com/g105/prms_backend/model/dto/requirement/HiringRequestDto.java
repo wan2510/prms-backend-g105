@@ -18,6 +18,8 @@ public class HiringRequestDto {
     private Long id;
     private String jobPositionName;
     private String jobLevelName;
+    /** UC-49 BR-01 / UC-51 detail: required skillsets of the request. */
+    private java.util.List<String> requiredSkillNames;
     private int quantity;
     private String reason;
     // PENDING | APPROVED | REJECTED | CANCELLED | FULFILLED | INPROGRESS

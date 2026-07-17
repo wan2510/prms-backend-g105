@@ -30,14 +30,18 @@ public class HiringRequirementController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','DIRECTOR','HR')")
-    public List<HiringRequestDto> list() {
-        return svc.listDto();
+    public List<HiringRequestDto> list(org.springframework.security.core.Authentication auth,
+                                       @org.springframework.web.bind.annotation.RequestParam(required = false) String status) {
+        boolean rmScope = auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_RESOURCE_MANAGER"));
+        return svc.listFor(rmScope, status);
     }
 
     @PostMapping
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public ResponseEntity<HiringRequestDto> create(@Valid @RequestBody CreateResourceRequirementRequest req) {
-        return ResponseEntity.ok(svc.toDto(svc.createRequirement(req)));
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(svc.toDto(svc.createRequirement(req)));
     }
 
     @PatchMapping("/{id}/decision")
@@ -47,7 +51,7 @@ public class HiringRequirementController {
         return ResponseEntity.ok(svc.decide(id, req));
     }
 
-    // SCR-26 (HR, chỉ khi status = APPROVED/INPROGRESS)
+    // (HR, chỉ khi status = APPROVED/INPROGRESS)
     @PatchMapping("/{id}/hr-status")
     @PreAuthorize("hasRole('HR')")
     public ResponseEntity<HiringRequestDto> updateHrStatus(@PathVariable Long id,

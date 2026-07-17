@@ -32,12 +32,18 @@ public class AllocationService {
 
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
-    public List<AllocationDto> getAllocations(Long projectId, Integer staffId, String status) {
+    public List<AllocationDto> getAllocations(Long projectId, String search) {
         LocalDate now = LocalDate.now();
+        String needle = (search != null && !search.isBlank()) ? search.trim().toLowerCase() : null;
         return assignmentRepo.findAll().stream()
                 .filter(a -> !a.isDeleted())
                 .filter(a -> projectId == null || projectId.equals(a.getProject().getProjectId()))
-                .filter(a -> staffId == null || staffId.equals(a.getStaff().getStaffId()))
+                .filter(a -> {
+                    if (needle == null) return true;
+                    String staffName = a.getStaff().getFullName() != null ? a.getStaff().getFullName().toLowerCase() : "";
+                    String projName = a.getProject().getProjectName() != null ? a.getProject().getProjectName().toLowerCase() : "";
+                    return staffName.contains(needle) || projName.contains(needle);
+                })
                 .map(a -> {
                     String computedStatus = "ACTIVE";
                     if (a.getStartDate() != null && now.isBefore(a.getStartDate())) {
@@ -60,7 +66,6 @@ public class AllocationService {
                             .status(computedStatus)
                             .build();
                 })
-                .filter(dto -> status == null || status.isBlank() || status.equalsIgnoreCase(dto.getStatus()))
                 .collect(Collectors.toList());
     }
 
@@ -102,8 +107,6 @@ public class AllocationService {
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);
 
-        // DB CHECK chk_alloc_status: PROPOSED/CONFIRMED/ACTIVE/COMPLETED/CANCELLED
-        // (uppercase)
         com.g105.prms_backend.model.entity.Assignment assignment = com.g105.prms_backend.model.entity.Assignment
                 .builder()
                 .staff(staff)
@@ -111,8 +114,8 @@ public class AllocationService {
                 .allocationPercent(BigDecimal.valueOf(req.getAllocationPercent()))
                 .startDate(start)
                 .endDate(end)
-                .status("ACTIVE")
-                .azureSyncStatus("NOT_REQUIRED")
+                .status("Active")
+                .azureSyncStatus("NotRequired")
                 .build();
 
         assignmentRepo.save(assignment);
@@ -139,7 +142,8 @@ public class AllocationService {
         assignment.setAllocationPercent(BigDecimal.valueOf(req.getAllocationPercent()));
         assignment.setStartDate(start);
         assignment.setEndDate(end);
-        assignment.setStatus("ACTIVE");
+        assignment.setStatus("Active");
+        assignment.setUpdatedAt(java.time.OffsetDateTime.now());
 
         assignmentRepo.save(assignment);
 
@@ -148,7 +152,16 @@ public class AllocationService {
 
     @Transactional
     public void deleteAllocation(Long id) {
-        assignmentRepo.deleteById(id);
+        var assignment = assignmentRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy bản ghi phân bổ có ID: " + id,
+                        HttpStatus.NOT_FOUND));
+        assignment.setDeleted(true);
+        assignment.setStatus("Cancelled");
+        assignment.setUpdatedAt(java.time.OffsetDateTime.now());
+        assignmentRepo.save(assignment);
+
+        // Re-evaluate over-allocation for the affected staff now that this share is freed.
+        conflictService.checkAndCreateConflictCase(assignment.getStaff().getStaffId());
     }
 
     public List<ProjectLookupDto> getProjectLookup() {

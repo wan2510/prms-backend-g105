@@ -87,12 +87,10 @@ public class AuthService {
             throw new AppException("Tài khoản chưa kích hoạt hoặc bị khoá", HttpStatus.FORBIDDEN);
         }
 
-        if (user.getFailedLoginCount() != 0) {
-            user.setFailedLoginCount(0);
-            user.setUpdatedAt(OffsetDateTime.now());
-            user.setLastLoginAt(OffsetDateTime.now());
-            repo.save(user);
-        }
+        user.setFailedLoginCount(0);
+        user.setLastLoginAt(OffsetDateTime.now());
+        user.setUpdatedAt(OffsetDateTime.now());
+        repo.save(user);
         audit(user, user, "LOGIN", null, "{\"result\":\"Success\"}");
 
         var staff = user.getStaff();
