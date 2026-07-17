@@ -35,14 +35,16 @@ public class ConflictController {
     
     private final ConflictService svc;
 
+    // SCR-20 "List Conflict" — Who Can See (FDS): TL, RM, PM, Director.
     @GetMapping
-    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','DIRECTOR')")
     public List<ConflictCaseDto> list(@RequestParam(required=false) String status) {
         return svc.list(status);
     }
 
+    // SCR-27 "List Resolve Way" — cùng nhóm quyền xem với SCR-20.
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD')")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','DIRECTOR')")
     public ConflictCaseDto detail(@PathVariable Long id) { 
         return svc.detail(id); 
     }

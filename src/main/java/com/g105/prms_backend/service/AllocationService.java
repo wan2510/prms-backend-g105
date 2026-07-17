@@ -32,75 +32,88 @@ public class AllocationService {
 
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
-    public List<AllocationDto> getAllocations() {
+    public List<AllocationDto> getAllocations(Long projectId, Integer staffId, String status) {
         LocalDate now = LocalDate.now();
-        return assignmentRepo.findAll().stream().map(a -> {
-            String status = "ACTIVE";
-            if (a.getStartDate() != null && now.isBefore(a.getStartDate())) {
-                status = "UPCOMING";
-            } else if (a.getEndDate() != null && now.isAfter(a.getEndDate())) {
-                status = "ENDED";
-            }
+        return assignmentRepo.findAll().stream()
+                .filter(a -> !a.isDeleted())
+                .filter(a -> projectId == null || projectId.equals(a.getProject().getProjectId()))
+                .filter(a -> staffId == null || staffId.equals(a.getStaff().getStaffId()))
+                .map(a -> {
+                    String computedStatus = "ACTIVE";
+                    if (a.getStartDate() != null && now.isBefore(a.getStartDate())) {
+                        computedStatus = "UPCOMING";
+                    } else if (a.getEndDate() != null && now.isAfter(a.getEndDate())) {
+                        computedStatus = "ENDED";
+                    }
 
-            return AllocationDto.builder()
-                .assignmentId(a.getAssignmentId())
-                .staffId(a.getStaff().getStaffId())
-                .staffName(a.getStaff().getFullName())
-                .projectId(a.getProject().getProjectId())
-                .projectName(a.getProject().getProjectName())
-                .role(a.getProject().getProjectName() != null ? "Developer" : "Member")
-                .startDate(a.getStartDate() != null ? a.getStartDate().format(FORMATTER) : "")
-                .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
-                .allocationPercent(a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
-                .status(status)
-                .build();
-        }).collect(Collectors.toList());
+                    return AllocationDto.builder()
+                            .assignmentId(a.getAssignmentId())
+                            .staffId(a.getStaff().getStaffId())
+                            .staffName(a.getStaff().getFullName())
+                            .projectId(a.getProject().getProjectId())
+                            .projectName(a.getProject().getProjectName())
+                            .role(a.getProject().getProjectName() != null ? "Developer" : "Member")
+                            .startDate(a.getStartDate() != null ? a.getStartDate().format(FORMATTER) : "")
+                            .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
+                            .allocationPercent(
+                                    a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
+                            .status(computedStatus)
+                            .build();
+                })
+                .filter(dto -> status == null || status.isBlank() || status.equalsIgnoreCase(dto.getStatus()))
+                .collect(Collectors.toList());
     }
 
     public List<AllocationTimelineDto> getTimeline(String startDate, String endDate) {
         return staffRepo.findAll().stream().map(staff -> {
             BigDecimal totalAlloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
 
-            List<AllocationTimelineDto.AssignmentBar> bars = assignmentRepo.findActiveByStaff(staff.getStaffId()).stream()
-                .map(a -> AllocationTimelineDto.AssignmentBar.builder()
-                    .assignmentId(a.getAssignmentId())
-                    .projectId(a.getProject().getProjectId())
-                    .projectName(a.getProject().getProjectName())
-                    .allocationPercent(a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
-                    .startDate(a.getStartDate() != null ? a.getStartDate().format(FORMATTER) : "")
-                    .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
-                    .build())
-                .collect(Collectors.toList());
+            List<AllocationTimelineDto.AssignmentBar> bars = assignmentRepo.findActiveByStaff(staff.getStaffId())
+                    .stream()
+                    .map(a -> AllocationTimelineDto.AssignmentBar.builder()
+                            .assignmentId(a.getAssignmentId())
+                            .projectId(a.getProject().getProjectId())
+                            .projectName(a.getProject().getProjectName())
+                            .allocationPercent(
+                                    a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
+                            .startDate(a.getStartDate() != null ? a.getStartDate().format(FORMATTER) : "")
+                            .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
+                            .build())
+                    .collect(Collectors.toList());
 
             return AllocationTimelineDto.builder()
-                .staffId(staff.getStaffId())
-                .staffName(staff.getFullName())
-                .totalUtilization(totalAlloc != null ? totalAlloc.intValue() : 0)
-                .assignments(bars)
-                .build();
+                    .staffId(staff.getStaffId())
+                    .staffName(staff.getFullName())
+                    .totalUtilization(totalAlloc != null ? totalAlloc.intValue() : 0)
+                    .assignments(bars)
+                    .build();
         }).collect(Collectors.toList());
     }
 
     @Transactional
     public void createAllocation(CreateAllocationRequest req) {
         var staff = staffRepo.findById(req.getStaffId())
-            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự có ID: " + req.getStaffId(), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự có ID: " + req.getStaffId(),
+                        HttpStatus.NOT_FOUND));
         var project = projectRepo.findById(req.getProjectId())
-            .orElseThrow(() -> new AppException("Không tìm thấy dự án có ID: " + req.getProjectId(), HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy dự án có ID: " + req.getProjectId(),
+                        HttpStatus.NOT_FOUND));
 
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);
 
-        // DB CHECK chk_alloc_status: PROPOSED/CONFIRMED/ACTIVE/COMPLETED/CANCELLED (uppercase)
-        com.g105.prms_backend.model.entity.Assignment assignment = com.g105.prms_backend.model.entity.Assignment.builder()
-            .staff(staff)
-            .project(project)
-            .allocationPercent(BigDecimal.valueOf(req.getAllocationPercent()))
-            .startDate(start)
-            .endDate(end)
-            .status("ACTIVE")
-            .azureSyncStatus("NOT_REQUIRED")
-            .build();
+        // DB CHECK chk_alloc_status: PROPOSED/CONFIRMED/ACTIVE/COMPLETED/CANCELLED
+        // (uppercase)
+        com.g105.prms_backend.model.entity.Assignment assignment = com.g105.prms_backend.model.entity.Assignment
+                .builder()
+                .staff(staff)
+                .project(project)
+                .allocationPercent(BigDecimal.valueOf(req.getAllocationPercent()))
+                .startDate(start)
+                .endDate(end)
+                .status("ACTIVE")
+                .azureSyncStatus("NOT_REQUIRED")
+                .build();
 
         assignmentRepo.save(assignment);
 
@@ -110,12 +123,13 @@ public class AllocationService {
     @Transactional
     public void updateAllocation(Long id, CreateAllocationRequest req) {
         var assignment = assignmentRepo.findById(id)
-            .orElseThrow(() -> new AppException("Không tìm thấy bản ghi phân bổ có ID: " + id, HttpStatus.NOT_FOUND));
+                .orElseThrow(
+                        () -> new AppException("Không tìm thấy bản ghi phân bổ có ID: " + id, HttpStatus.NOT_FOUND));
 
         var staff = staffRepo.findById(req.getStaffId())
-            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         var project = projectRepo.findById(req.getProjectId())
-            .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
 
         LocalDate start = LocalDate.parse(req.getStartDate(), FORMATTER);
         LocalDate end = LocalDate.parse(req.getEndDate(), FORMATTER);
@@ -139,7 +153,7 @@ public class AllocationService {
 
     public List<ProjectLookupDto> getProjectLookup() {
         return projectRepo.findAll().stream()
-            .map(p -> new ProjectLookupDto(p.getProjectId(), p.getProjectName()))
-            .collect(Collectors.toList());
+                .map(p -> new ProjectLookupDto(p.getProjectId(), p.getProjectName()))
+                .collect(Collectors.toList());
     }
 }

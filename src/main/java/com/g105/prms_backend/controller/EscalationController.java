@@ -21,7 +21,7 @@ public class EscalationController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','DIRECTOR')")
-    public List<EscalationDto> list() { return svc.list(); }
+    public List<EscalationDto> list(@RequestParam(required = false) String status) { return svc.list(status); }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','DIRECTOR')")

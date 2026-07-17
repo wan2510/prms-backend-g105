@@ -31,8 +31,11 @@ public class AllocationController {
     private final AllocationService svc;
 
     @GetMapping("/api/allocations")
-    public ResponseEntity<List<AllocationDto>> getAllocations() {
-        return ResponseEntity.ok(svc.getAllocations());
+    public ResponseEntity<List<AllocationDto>> getAllocations(
+            @RequestParam(required = false) Long projectId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) String search) {
+        return ResponseEntity.ok(svc.getAllocations(projectId, page, search));
     }
 
     @GetMapping("/api/allocations/timeline")
@@ -62,7 +65,7 @@ public class AllocationController {
 
     // Endpoint đồng bộ danh sách dự án cho ô tìm kiếm/lựa chọn form
     @GetMapping("/api/projects")
-    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER')")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','DIRECTOR')")
     public ResponseEntity<List<ProjectLookupDto>> getProjects() {
         return ResponseEntity.ok(svc.getProjectLookup());
     }

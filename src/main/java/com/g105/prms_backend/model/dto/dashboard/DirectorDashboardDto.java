@@ -2,9 +2,13 @@ package com.g105.prms_backend.model.dto.dashboard;
 
 import java.util.List;
 
+import com.g105.prms_backend.model.dto.report.ReportDto;
+import com.g105.prms_backend.model.dto.requirement.HiringRequestDto;
+
 import lombok.Builder;
 import lombok.Data;
 
+/** BF-09 — số liệu tổng hợp cho Director Dashboard (SCR-23). */
 @Data
 @Builder
 public class DirectorDashboardDto {
@@ -12,26 +16,6 @@ public class DirectorDashboardDto {
     private long resourcesCount;
     private int avgUtilization;
     private long escalationsCount;
-    private List<PendingReportSummary> pendingReports;
-    private List<HrRequestSummary> hrRequests;
-
-    @Data
-    @Builder
-    public static class PendingReportSummary {
-        private String id;
-        private String projectName;
-        private String reportType;
-        private String senderName;
-        private String createdAt;
-    }
-
-    @Data
-    @Builder
-    public static class HrRequestSummary {
-        private String id;
-        private String title;
-        private int headcount;
-        private String priority;
-        private String neededBy;
-    }
+    private List<ReportDto> recentReports;
+    private List<HiringRequestDto> pendingHiringRequests;
 }

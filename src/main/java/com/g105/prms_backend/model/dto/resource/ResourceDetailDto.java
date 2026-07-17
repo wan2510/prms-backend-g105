@@ -17,6 +17,7 @@ public class ResourceDetailDto {
     private String name;
     private String email;
     private String department;
+    private String position;
     private String level;
     private int allocationPercent;
     private String status;

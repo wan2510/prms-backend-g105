@@ -20,7 +20,7 @@ import lombok.*;
  *   - justification     -> reason
  *   - status "DRAFT"/"SUBMITTED" -> DB CHECK only allows
  *     PENDING/APPROVED/REJECTED/CANCELLED/FULFILLED. DRAFT and SUBMITTED are both
- *     represented as PENDING (see ResourceRequirementService for the simplified
+ *     represented as PENDING (see ResourceRequestService for the simplified
  *     workflow this implies).
  *   - project link      -> NOT present on hiring_request (no project_id column);
  *     removed. This is a real business-scope reduction versus the old entity and

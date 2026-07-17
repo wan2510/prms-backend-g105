@@ -125,6 +125,11 @@ public class ConflictService {
             cases = conflictRepo.findByPmStaffId(currentStaff().getStaffId());
         } else if ("TEAM_LEAD".equals(role)) {
             cases = conflictRepo.findByTeamLeadStaffId(currentStaff().getStaffId());
+        } else if ("DIRECTOR".equals(role)) {
+            // SCR-20: Director xem toàn bộ conflict case, không giới hạn theo team/project.
+            cases = status != null && !status.isBlank()
+                ? conflictRepo.findByStatusOrderByDetectedAtDesc(status)
+                : conflictRepo.findAllByOrderByDetectedAtDesc();
         } else {
             cases = Collections.emptyList();
         }

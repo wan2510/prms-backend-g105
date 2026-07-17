@@ -17,10 +17,6 @@ import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;
 
-/**
- * Profile cá nhân — áp dụng chung cho mọi role đã đăng nhập, không phân biệt
- * @PreAuthorize theo role.
- */
 @Service
 @RequiredArgsConstructor
 public class ProfileService {

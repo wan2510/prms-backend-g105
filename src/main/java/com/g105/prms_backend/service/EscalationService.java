@@ -107,9 +107,11 @@ public class EscalationService {
         return toDto(saved);
     }
 
-    public List<EscalationDto> list() {
-        return escalationRepo.findByStatusOrderByCreatedAtDesc("PENDING").stream()
-            .map(this::toDto).collect(Collectors.toList());
+    public List<EscalationDto> list(String status) {
+        List<EscalationCase> cases = (status != null && !status.isBlank())
+            ? escalationRepo.findByStatusOrderByCreatedAtDesc(status)
+            : escalationRepo.findAllByOrderByCreatedAtDesc();
+        return cases.stream().map(this::toDto).collect(Collectors.toList());
     }
 
     public EscalationDto detail(Long id) {
