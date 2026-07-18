@@ -25,17 +25,6 @@ import com.g105.prms_backend.repository.SkillsetRepository;
 
 import lombok.RequiredArgsConstructor;
 
-/**
- * UC-49 (Create Hiring Request, RM), UC-50 (Approve, Director), UC-51 (View,
- * RM/HR/Director) — SCR-25.
- *
- * Reworked against the documentation:
- * - UC-49 BR-01: headcount must be positive (was silently coerced with
- *   Math.max) and the request must reference >=1 required Skillset.
- * - UC-49 AF-02: duplicate PENDING request for the same position triggers a
- *   409 warning unless the RM confirms the duplicate.
- * - UC-51 BR-01: RM sees only their own requests; HR/Director see all.
- */
 @Service
 @RequiredArgsConstructor
 public class ResourceRequirementService {

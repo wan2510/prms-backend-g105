@@ -1,21 +1,25 @@
 package com.g105.prms_backend.model.dto.conflict;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
-import lombok.NoArgsConstructor;
 
+/**
+ * RM Dashboard — thẻ số liệu tổng quan.
+ * GIAI ĐOẠN 4: bổ sung 3 trường số liệu thật (pendingRequestsCount,
+ * activeAllocationPlansCount, hiringWaitingCount) mà FE ResourceManagerDashboard
+ * đang chờ; trước đây 3 thẻ này để mặc định 0 vì Backend chưa trả về.
+ */
 @Data
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
 public class DashboardStatsDto {
     private long availableCount;
     private long allocatedCount;
     private long overCount;
     private long pendingReportsCount;
     private double totalUtilization;
-    private long pendingRequestsCount;        // Resource Request đang chờ Director duyệt
-    private long activeAllocationPlansCount;  // Assignment đang ACTIVE
-    private long hiringWaitingCount;           // Hiring Request đang chờ Director duyệt
+
+    // ── Bổ sung Giai đoạn 4 ──
+    private long pendingRequestsCount;        // Resource request (hiring_request) đang PENDING
+    private long activeAllocationPlansCount;  // Assignment đang hiệu lực (Active/Confirmed)
+    private long hiringWaitingCount;          // Hiring request chờ HR xử lý (APPROVED/INPROGRESS)
 }

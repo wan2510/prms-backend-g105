@@ -53,4 +53,9 @@ public interface StaffMemberRepository extends JpaRepository<StaffMember, Intege
     @Query("SELECT COUNT(s) FROM StaffMember s WHERE s.deleted = false "
             + "AND s.createdAt >= :from")
     long countCreatedSince(@Param("from") java.time.OffsetDateTime from);
+
+    /** TL dashboard: số thành viên thuộc team mà nhân sự này làm Team Lead. */
+    @Query("SELECT COUNT(s) FROM StaffMember s WHERE s.deleted = false "
+            + "AND s.team.teamLead.staffId = :tlStaffId")
+    long countByTeamLead(@Param("tlStaffId") Integer tlStaffId);
 }

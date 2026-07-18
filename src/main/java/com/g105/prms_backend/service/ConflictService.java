@@ -32,6 +32,8 @@ import com.g105.prms_backend.model.entity.UserAccount;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
+import com.g105.prms_backend.repository.HiringRequestRepository;
+import com.g105.prms_backend.repository.ReportRepository;
 import com.g105.prms_backend.repository.ResolutionProposalRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -47,6 +49,8 @@ public class ConflictService {
     private final StaffMemberRepository staffRepo;
     private final UserAccountRepository userRepo;
     private final AuditLogRepository auditLogRepo;
+    private final ReportRepository reportRepo;
+    private final HiringRequestRepository hiringRequestRepo;
 
     @Value("${conflict.over-allocation-threshold:80}")
     private int overAllocationThreshold;
@@ -267,12 +271,27 @@ public class ConflictService {
 
         double totalUtilizationAvg = countWithAlloc > 0 ? (sumUtilization / allStaff.size()) : 0.0;
 
+        // GIAI ĐOẠN 4 — số liệu thật thay cho hardcode:
+        long pendingReports = reportRepo.findAllByOrderByCreatedAtDesc().stream()
+            .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
+            .count();
+        long pendingRequests = hiringRequestRepo
+            .findByStatusIgnoreCaseOrderByCreatedAtDesc("PENDING").size();
+        long hiringWaiting = hiringRequestRepo.countAwaitingHrAction();
+        long activePlans = assignmentRepo.findAll().stream()
+            .filter(a -> !a.isDeleted() && a.getStatus() != null
+                && ("Active".equalsIgnoreCase(a.getStatus()) || "Confirmed".equalsIgnoreCase(a.getStatus())))
+            .count();
+
         return DashboardStatsDto.builder()
             .availableCount(available)
             .allocatedCount(allocated)
             .overCount(over)
-            .pendingReportsCount(3)
+            .pendingReportsCount(pendingReports)
             .totalUtilization(Math.min(totalUtilizationAvg, 100.0))
+            .pendingRequestsCount(pendingRequests)
+            .activeAllocationPlansCount(activePlans)
+            .hiringWaitingCount(hiringWaiting)
             .build();
     }
 
@@ -291,8 +310,8 @@ public class ConflictService {
             return ResourcePoolDto.builder()
                 .id(staff.getStaffId().longValue())
                 .name(staff.getFullName())
-                .role(staff.getTeam() != null ? "Developer" : "Chuyên viên")
-                .level("Middle")
+                .role(staff.getJobPosition() != null ? staff.getJobPosition().getName() : "—")
+                .level(staff.getJobLevel() != null ? staff.getJobLevel().getName() : "—")
                 .project(activeProj)
                 .status(status)
                 .build();
@@ -308,10 +327,18 @@ public class ConflictService {
     }
 
     public List<PendingReportDto> getDashboardPendingReports() {
-        return List.of(
-            PendingReportDto.builder().id(1L).team("Team Alpha").type("Tiến độ Tuần").submitted("Hôm nay, 14:30").build(),
-            PendingReportDto.builder().id(2L).team("Team Beta").type("Yêu cầu nhân sự").submitted("Hôm qua, 09:15").build()
-        );
+        // GIAI ĐOẠN 4 — báo cáo PENDING thật từ DB thay cho dữ liệu giả.
+        return reportRepo.findAllByOrderByCreatedAtDesc().stream()
+            .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
+            .limit(5)
+            .map(r -> PendingReportDto.builder()
+                .id(r.getReportId())
+                .team(r.getProject() != null ? r.getProject().getProjectName()
+                        : (r.getSenderStaff() != null ? r.getSenderStaff().getFullName() : "—"))
+                .type(r.getReportType() != null ? r.getReportType().getName() : "—")
+                .submitted(r.getCreatedAt() != null ? r.getCreatedAt().toString() : "")
+                .build())
+            .collect(Collectors.toList());
     }
 
     @Transactional

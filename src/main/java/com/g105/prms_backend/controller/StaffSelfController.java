@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.g105.prms_backend.model.dto.dashboard.StaffDashboardDto;
 import com.g105.prms_backend.model.dto.staffself.MyAssignmentDto;
 import com.g105.prms_backend.service.StaffSelfService;
 
@@ -35,5 +36,11 @@ public class StaffSelfController {
     @GetMapping("/my-schedule")
     public List<MyAssignmentDto> mySchedule() {
         return svc.getMyUpcomingAssignments();
+    }
+
+    /** SCR-23 — Staff dashboard (số liệu thật). */
+    @GetMapping("/dashboard")
+    public StaffDashboardDto dashboard() {
+        return svc.getDashboard();
     }
 }

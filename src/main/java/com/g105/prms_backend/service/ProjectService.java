@@ -1,0 +1,117 @@
+package com.g105.prms_backend.service;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.project.CreateProjectRequest;
+import com.g105.prms_backend.model.dto.project.ProjectDto;
+import com.g105.prms_backend.model.dto.project.UpdateProjectRequest;
+import com.g105.prms_backend.model.entity.Project;
+import com.g105.prms_backend.repository.ProjectRepository;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * FT-21 / FT-29 — Project management cho PM. PM chỉ thao tác dự án mình sở hữu
+ * (owner_pm_id = current). Soft-delete theo Soft Deletion Policy (TDS).
+ */
+@Service
+@RequiredArgsConstructor
+public class ProjectService {
+
+    private static final Set<String> VALID_STATUS = Set.of("ACTIVE", "COMPLETED", "CANCELLED");
+
+    private final ProjectRepository projectRepo;
+    private final CurrentUserService currentUser;
+
+    public List<ProjectDto> listMine() {
+        Integer me = currentUser.getStaff().getStaffId();
+        return projectRepo.findByOwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me).stream()
+                .map(this::toDto)
+                .collect(Collectors.toList());
+    }
+
+    public ProjectDto get(Long id) {
+        return toDto(requireOwned(id));
+    }
+
+    @Transactional
+    public ProjectDto create(CreateProjectRequest req) {
+        Project project = Project.builder()
+                .projectName(req.getProjectName())
+                .ownerPm(currentUser.getStaff())
+                .status(normalizeStatus(req.getStatus()))
+                .azureDevopsProjectId(blankToNull(req.getAzureDevopsProjectId()))
+                .deleted(false)
+                .build();
+        return toDto(projectRepo.save(project));
+    }
+
+    @Transactional
+    public ProjectDto update(Long id, UpdateProjectRequest req) {
+        Project project = requireOwned(id);
+        if (req.getProjectName() != null && !req.getProjectName().isBlank()) {
+            project.setProjectName(req.getProjectName());
+        }
+        if (req.getStatus() != null) {
+            project.setStatus(normalizeStatus(req.getStatus()));
+        }
+        if (req.getAzureDevopsProjectId() != null) {
+            project.setAzureDevopsProjectId(blankToNull(req.getAzureDevopsProjectId()));
+        }
+        return toDto(projectRepo.save(project));
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        Project project = requireOwned(id);
+        project.setDeleted(true);
+        projectRepo.save(project);
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────
+
+    private Project requireOwned(Long id) {
+        Project project = projectRepo.findById(id)
+                .filter(p -> !p.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
+        Integer me = currentUser.getStaff().getStaffId();
+        if (project.getOwnerPm() == null || !me.equals(project.getOwnerPm().getStaffId())) {
+            throw new AppException("Bạn không phải PM sở hữu dự án này", HttpStatus.FORBIDDEN);
+        }
+        return project;
+    }
+
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) return "ACTIVE";
+        String s = status.trim().toUpperCase();
+        if (!VALID_STATUS.contains(s)) {
+            throw new AppException("Trạng thái dự án không hợp lệ (ACTIVE/COMPLETED/CANCELLED)",
+                    HttpStatus.BAD_REQUEST);
+        }
+        return s;
+    }
+
+    private String blankToNull(String s) {
+        return (s == null || s.isBlank()) ? null : s.trim();
+    }
+
+    private ProjectDto toDto(Project p) {
+        return ProjectDto.builder()
+                .projectId(p.getProjectId())
+                .projectName(p.getProjectName())
+                .status(p.getStatus())
+                .azureDevopsProjectId(p.getAzureDevopsProjectId())
+                .ownerPmId(p.getOwnerPm() != null ? p.getOwnerPm().getStaffId() : null)
+                .ownerPmName(p.getOwnerPm() != null ? p.getOwnerPm().getFullName() : null)
+                .createdAt(p.getCreatedAt())
+                .updatedAt(p.getUpdatedAt())
+                .build();
+    }
+}
