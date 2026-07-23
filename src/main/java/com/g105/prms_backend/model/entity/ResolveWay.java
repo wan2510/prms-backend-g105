@@ -5,8 +5,13 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity @Table(name = "resolve_way")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "resolve_way")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class ResolveWay {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

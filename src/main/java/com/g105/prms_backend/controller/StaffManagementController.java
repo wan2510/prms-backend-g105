@@ -24,6 +24,7 @@ import com.g105.prms_backend.model.dto.common.PagedResponse;
 import com.g105.prms_backend.model.dto.hr.CreateStaffRequest;
 import com.g105.prms_backend.model.dto.hr.StaffImportResultDto;
 import com.g105.prms_backend.model.dto.hr.StaffMemberDto;
+import com.g105.prms_backend.model.dto.hr.StaffOptionDto;
 import com.g105.prms_backend.model.dto.hr.TeamOptionDto;
 import com.g105.prms_backend.model.dto.hr.UpdateStaffRequest;
 import com.g105.prms_backend.repository.TeamRepository;
@@ -54,6 +55,17 @@ public class StaffManagementController {
     @PreAuthorize("hasAnyRole('HR','RESOURCE_MANAGER','TEAM_LEAD')")
     public List<StaffMemberDto> list() {
         return svc.list();
+    }
+
+    /**
+     * SCR-30 — danh sách rút gọn (id + tên, chỉ staff ACTIVE) cho PM chọn
+     * người gán task. Thay cho việc mở list() đầy đủ cho PM (StaffMemberDto
+     * chứa email/phone/hợp đồng... không cần thiết cho mục đích này).
+     */
+    @GetMapping("/options")
+    @PreAuthorize("hasRole('PROJECT_MANAGER')")
+    public List<StaffOptionDto> options() {
+        return svc.options();
     }
 
     /** UC-06: filtered, sorted (by name), paginated directory. */

@@ -48,7 +48,7 @@ public class LeaveRequest {
     private StaffMember staff;
 
     /** Annual | Sick | Unpaid | Maternity | Paternity | Compassionate | Other (TDS). */
-    @Column(name = "type", length = 30, nullable = false)
+    @Column(name = "leave_type", length = 30)
     private String type;
 
     @Column(name = "start_date", nullable = false)
@@ -65,17 +65,17 @@ public class LeaveRequest {
     private String status;
 
     /** RM decision detail — rejection reason is required by SCR-08. */
-    @Column(name = "decision_reason", length = 300)
+    @Column(name = "reject_reason", length = 300)
     private String decisionReason;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "decided_by_id")
+    @JoinColumn(name = "reviewer_id")
     private StaffMember decidedBy;
 
-    @Column(name = "decided_at")
+    @Column(name = "reviewed_at")
     private OffsetDateTime decidedAt;
 
-    @Column(name = "deleted", nullable = false)
+    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
 
     @Column(name = "created_at", nullable = false)

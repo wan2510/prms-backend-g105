@@ -4,8 +4,13 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity @Table(name = "report_type")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "report_type")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class ReportType {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

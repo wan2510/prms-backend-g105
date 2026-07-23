@@ -24,7 +24,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "staff_member")
+@Table(name = "staff")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -43,7 +43,7 @@ public class StaffMember {
     // across all StaffMember records. Nullable at DB level because legacy rows
     // predate the column; uniqueness is enforced app-side
     // (StaffMemberRepository.findByEmployeeCodeIgnoreCaseAndDeletedFalse).
-    @Column(name = "employee_code", length = 20, unique = true)
+    @Column(name = "employee_code", length = 50, unique = true)
     private String employeeCode;
 
     // FDS SCR-07 personal info panel (Name, Email, Phone, Team).
@@ -51,7 +51,7 @@ public class StaffMember {
     private String phone;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "team_id")
+    @JoinColumn(name = "department_id")
     private Team team;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -85,8 +85,11 @@ public class StaffMember {
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
-    @Column(name = "deleted", nullable = false)
+    @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
+
+    @Column(name = "email", length = 254)
+    private String email;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
@@ -97,5 +100,6 @@ public class StaffMember {
     @PrePersist
     void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
+        if (email == null) email = (employeeCode != null ? employeeCode : "staff" + System.nanoTime()) + "@prms.local";
     }
 }

@@ -4,11 +4,24 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
-@Table(name = "assignment")
+@Table(name = "allocation")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -17,7 +30,7 @@ import lombok.*;
 public class Assignment {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "assignment_id")
+    @Column(name = "allocation_id")
     private Long assignmentId;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -28,7 +41,7 @@ public class Assignment {
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 
-    @Column(name = "allocation_percent", nullable = false, precision = 5, scale = 2)
+    @Column(name = "effort_percent", nullable = false, precision = 5, scale = 2)
     private BigDecimal allocationPercent;
 
     @Column(name = "start_date", nullable = false)
@@ -44,7 +57,7 @@ public class Assignment {
     @Column(name = "azure_sync_status", length = 30)
     private String azureSyncStatus;
 
-    @Column(name = "deleted", nullable = false)
+    @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
 
     @Column(name = "created_at", nullable = false)
@@ -54,7 +67,7 @@ public class Assignment {
     private OffsetDateTime updatedAt;
 
     @PrePersist
-    void prePersist() {
+    public void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
     }
 }

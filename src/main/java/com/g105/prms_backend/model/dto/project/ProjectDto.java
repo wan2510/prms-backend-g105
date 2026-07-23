@@ -17,4 +17,6 @@ public class ProjectDto {
     private String ownerPmName;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+    /** Ghi chú kết quả đồng bộ Azure khi tạo dự án (null = không có vấn đề). */
+    private String azureSyncNote;
 }

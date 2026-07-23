@@ -1,5 +1,6 @@
 package com.g105.prms_backend.model.entity;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 import jakarta.persistence.Column;
@@ -46,6 +47,10 @@ public class Task {
     @JoinColumn(name = "assigned_staff_id")
     private StaffMember assignedStaff;
 
+    @ManyToOne
+    @JoinColumn(name = "milestone_id")
+    private Milestone milestone;
+
     // NVARCHAR để lưu Unicode (tiếng Việt); varchar mặc định của SQL Server làm
     // ký tự có dấu biến thành '?'.
     @Column(name = "title", nullable = false, columnDefinition = "NVARCHAR(300)")
@@ -54,7 +59,8 @@ public class Task {
     @Column(name = "description", columnDefinition = "NVARCHAR(2000)")
     private String description;
 
-    /** TODO | DOING | DONE (PRMS). */
+    /** PENDING | RECEIVED | REQUESTING | CHECKED | SUBMITTED | FULFILLED | CANCELLED
+     *  (khớp DB CHECK chk_task_status). */
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
@@ -66,19 +72,32 @@ public class Task {
     @Column(name = "azure_sync_status", length = 30)
     private String azureSyncStatus;
 
+    @Column(name = "priority", nullable = false, length = 20)
+    private String priority;
+
+    @Column(name = "start_date")
+    private LocalDate startDate;
+
+    @Column(name = "due_date")
+    private LocalDate dueDate;
+
+    @Column(name = "created_by_pm_id")
+    private Integer createdByPmId;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
     @Column(name = "updated_at")
     private OffsetDateTime updatedAt;
 
-    @Column(name = "deleted", nullable = false)
+    @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
 
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = OffsetDateTime.now();
-        if (status == null) status = "TODO";
+        if (status == null) status = "PENDING";
+        if (priority == null) priority = "MEDIUM";
         if (azureSyncStatus == null) azureSyncStatus = "NOT_SYNCED";
     }
 

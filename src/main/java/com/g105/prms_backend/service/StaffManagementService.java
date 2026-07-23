@@ -17,6 +17,7 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.common.PagedResponse;
 import com.g105.prms_backend.model.dto.hr.CreateStaffRequest;
 import com.g105.prms_backend.model.dto.hr.StaffMemberDto;
+import com.g105.prms_backend.model.dto.hr.StaffOptionDto;
 import com.g105.prms_backend.model.dto.hr.UpdateStaffRequest;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
@@ -155,6 +156,17 @@ public class StaffManagementService {
     public List<StaffMemberDto> list() {
         return staffRepo.findByDeletedFalse().stream()
                 .map(this::toDto)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * SCR-30 — danh sách rút gọn (id + tên) các staff đang ACTIVE, dùng cho ô
+     * chọn "Người được giao" khi PM gán task. Không lộ field nhạy cảm.
+     */
+    public List<StaffOptionDto> options() {
+        return staffRepo.findByDeletedFalse().stream()
+                .filter(s -> HrStatus.is(s.getStatus(), HrStatus.STAFF_ACTIVE))
+                .map(s -> StaffOptionDto.builder().id(s.getStaffId()).fullName(s.getFullName()).build())
                 .collect(Collectors.toList());
     }
 

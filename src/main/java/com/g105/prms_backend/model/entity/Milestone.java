@@ -1,0 +1,81 @@
+package com.g105.prms_backend.model.entity;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/**
+ * SCR-29 / UC-21 — Milestone của một Project (Planning List, PM quản lý).
+ *
+ * Bảng `milestone` KHÔNG có trong PRMS_DB gốc — bổ sung additive;
+ * Hibernate ddl-auto=update tự tạo. Script DDL tay có trong db/migration.
+ *
+ * BR-02 (UC-21): chỉ Create/Read/Update — KHÔNG xoá; milestone không dùng
+ * nữa thì đặt status = CANCELLED (Task đã liên kết vẫn giữ tham chiếu).
+ * (Cột `deleted` giữ theo convention chung của codebase nhưng không có
+ * endpoint xoá.)
+ */
+@Entity
+@Table(name = "project_milestone")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Milestone {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "milestone_id")
+    private Long milestoneId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_id", nullable = false)
+    private Project project;
+
+    @Column(name = "milestone_name", nullable = false, length = 150)
+    private String name;
+
+    @Column(name = "start_date", nullable = false)
+    private LocalDate startDate;
+
+    @Column(name = "end_date", nullable = false)
+    private LocalDate endDate;
+
+    @Column(name = "description", length = 500)
+    private String description;
+
+    /** PENDING | IN_PROGRESS | COMPLETED | DELAYED | CANCELLED (khớp chk_milestone_status). */
+    @Column(name = "status", nullable = false, length = 30)
+    private String status;
+
+    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
+    private boolean deleted;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private OffsetDateTime updatedAt;
+
+    @PrePersist
+    void prePersist() {
+        createdAt = updatedAt = OffsetDateTime.now();
+        if (status == null) status = "PENDING";
+    }
+}

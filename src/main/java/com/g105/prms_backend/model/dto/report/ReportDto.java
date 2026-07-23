@@ -21,6 +21,9 @@ public class ReportDto {
     private String typeName;
     private String projectName;
     private String senderName;
+    /** SCR-40/41 — FE cần id người gửi để chỉ hiện nút Edit trên report của chính mình. */
+    private Integer senderStaffId;
+    private Long projectId;
     private String summary;
     // PENDING | REVIEWED | REJECTED
     private String status;

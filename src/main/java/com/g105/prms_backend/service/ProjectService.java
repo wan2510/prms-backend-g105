@@ -29,8 +29,15 @@ public class ProjectService {
 
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
+    private final AzureDevOpsClient azureClient;
 
     public List<ProjectDto> listMine() {
+        // SCR-27: Director xem read-only TOÀN BỘ dự án; PM chỉ thấy dự án mình sở hữu.
+        if (currentUser.hasRole("DIRECTOR")) {
+            return projectRepo.findByDeletedFalseOrderByCreatedAtDesc().stream()
+                    .map(this::toDto)
+                    .collect(Collectors.toList());
+        }
         Integer me = currentUser.getStaff().getStaffId();
         return projectRepo.findByOwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me).stream()
                 .map(this::toDto)
@@ -43,14 +50,30 @@ public class ProjectService {
 
     @Transactional
     public ProjectDto create(CreateProjectRequest req) {
+        String azureKey = blankToNull(req.getAzureDevopsProjectId());
+        String azureNote = null;
+        // Mặc định BẬT tạo project Azure (createAzureProject null hoặc true); PM có thể bỏ chọn.
+        boolean wantAzure = req.getCreateAzureProject() == null
+                || Boolean.TRUE.equals(req.getCreateAzureProject());
+        if (azureKey == null && wantAzure && azureClient.isConfigured()) {
+            try {
+                azureKey = azureClient.createProject(req.getProjectName(), null);
+            } catch (Exception ex) {
+                // Azure lỗi (vd PAT sai/hết hạn) KHÔNG chặn việc tạo dự án PRMS.
+                azureNote = "Tạo project Azure thất bại: " + ex.getMessage()
+                        + " — dự án PRMS vẫn được tạo, có thể liên kết/tạo Azure lại sau.";
+            }
+        }
         Project project = Project.builder()
                 .projectName(req.getProjectName())
                 .ownerPm(currentUser.getStaff())
                 .status(normalizeStatus(req.getStatus()))
-                .azureDevopsProjectId(blankToNull(req.getAzureDevopsProjectId()))
+                .azureDevopsProjectId(azureKey)
                 .deleted(false)
                 .build();
-        return toDto(projectRepo.save(project));
+        ProjectDto dto = toDto(projectRepo.save(project));
+        dto.setAzureSyncNote(azureNote);
+        return dto;
     }
 
     @Transactional

@@ -31,9 +31,11 @@ public final class HrStatus {
     public static final String SCHEDULE_CANCELLED = "CANCELLED";
     public static final String SCHEDULE_COMPLETED = "COMPLETED";
 
-    // ── LeaveRequest.status ──
+    // ── LeaveRequest.status (khớp DB CHECK chk_leave_status:
+    //    PENDING | ACCEPTED | REJECTED | CANCELLED) ──
     public static final String LEAVE_PENDING = "PENDING";
-    public static final String LEAVE_APPROVED = "APPROVED";
+    /** DB dùng ACCEPTED (không phải APPROVED) — nhãn hiển thị vẫn "Đã duyệt". */
+    public static final String LEAVE_APPROVED = "ACCEPTED";
     public static final String LEAVE_REJECTED = "REJECTED";
     public static final String LEAVE_CANCELLED = "CANCELLED";
 

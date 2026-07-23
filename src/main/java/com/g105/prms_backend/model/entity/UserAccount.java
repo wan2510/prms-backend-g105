@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "user_account")
+@Table(name = "account")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -29,7 +29,7 @@ import lombok.Setter;
 public class UserAccount {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "user_id")
+    @Column(name = "account_id")
     private Integer userId;
 
     @OneToOne(fetch = FetchType.LAZY)
@@ -59,8 +59,11 @@ public class UserAccount {
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
 
-    @Column(name = "deleted", nullable = false)
+    @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
+
+    @Column(name = "auth_method", nullable = false, length = 30)
+    private String authMethod;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
@@ -71,5 +74,6 @@ public class UserAccount {
     @PrePersist
     void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
+        if (authMethod == null) authMethod = "LOCAL";
     }
 }

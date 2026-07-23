@@ -34,9 +34,12 @@ public class TaskController {
 
     private final TaskService svc;
 
+    /** SCR-28 — GET mở thêm cho Director (read-only, service tự phân nhánh theo role). */
     @GetMapping
-    public List<TaskDto> list(@RequestParam(required = false) Long projectId) {
-        return svc.list(projectId);
+    @PreAuthorize("hasAnyRole('PROJECT_MANAGER','DIRECTOR')")
+    public List<TaskDto> list(@RequestParam(required = false) Long projectId,
+                              @RequestParam(required = false) Long milestoneId) {
+        return svc.list(projectId, milestoneId);
     }
 
     @PostMapping

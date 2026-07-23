@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
+import com.g105.prms_backend.model.dto.conflict.CastVoteRequest;
 import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
 import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
@@ -27,16 +28,20 @@ import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.ConflictCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
+import com.g105.prms_backend.model.entity.ResolveWay;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Vote;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
 import com.g105.prms_backend.repository.HiringRequestRepository;
 import com.g105.prms_backend.repository.ReportRepository;
 import com.g105.prms_backend.repository.ResolutionProposalRepository;
+import com.g105.prms_backend.repository.ResolveWayRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
+import com.g105.prms_backend.repository.VoteRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -51,12 +56,14 @@ public class ConflictService {
     private final AuditLogRepository auditLogRepo;
     private final ReportRepository reportRepo;
     private final HiringRequestRepository hiringRequestRepo;
+    private final VoteRepository voteRepo;                 // SCR-36
+    private final ResolveWayRepository resolveWayRepo;     // SCR-36
 
     @Value("${conflict.over-allocation-threshold:80}")
     private int overAllocationThreshold;
 
     private static final Set<String> VALID_CONFLICT_TYPES = Set.of(
-        "OverAllocation", "ScheduleOverlap", "SkillMismatch", "LeaveConflict", "Other");
+        "OVER_ALLOCATION", "SCHEDULE_OVERLAP", "SKILL_MISMATCH", "LEAVE_CONFLICT", "OTHER");
 
     private UserAccount currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -91,6 +98,14 @@ public class ConflictService {
     }
 
     private ProposalDto toProposalDto(ResolutionProposal p) {
+        // SCR-36 — tally vote trên phương án + vote của user hiện tại
+        List<Vote> votes = voteRepo.findByProposal_ProposalId(p.getProposalId());
+        int approve = (int) votes.stream().filter(v -> "APPROVE".equalsIgnoreCase(v.getDecision())).count();
+        int reject = (int) votes.stream().filter(v -> "REJECT".equalsIgnoreCase(v.getDecision())).count();
+        Integer meId = currentStaffOrNull();
+        String myVote = meId == null ? null : votes.stream()
+            .filter(v -> v.getVoterStaff() != null && meId.equals(v.getVoterStaff().getStaffId()))
+            .map(Vote::getDecision).findFirst().orElse(null);
         return ProposalDto.builder()
             .proposalId(p.getProposalId())
             .optionType(p.getOptionType())
@@ -100,7 +115,20 @@ public class ConflictService {
             .respondedByName(p.getRespondedBy() != null ? p.getRespondedBy().getFullName() : null)
             .respondedAt(p.getRespondedAt())
             .createdAt(p.getCreatedAt())
+            .approveCount(approve)
+            .rejectCount(reject)
+            .voteCount(votes.size())
+            .myVote(myVote)
             .build();
+    }
+
+    private Integer currentStaffOrNull() {
+        try {
+            StaffMember s = currentStaff();
+            return s != null ? s.getStaffId() : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private ConflictCaseDto toDto(ConflictCase c) {
@@ -160,9 +188,9 @@ public class ConflictService {
     public void analyse(Long caseId) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
-        if (!"Open".equals(c.getStatus()))
-            throw new AppException("Case is not Open", HttpStatus.BAD_REQUEST);
-        c.setStatus("InReview");
+        if (!"DETECTED".equals(c.getStatus()))
+            throw new AppException("Case chưa ở trạng thái DETECTED", HttpStatus.BAD_REQUEST);
+        c.setStatus("ANALYSING");
         c.setUpdatedAt(OffsetDateTime.now());
         conflictRepo.save(c);
     }
@@ -185,8 +213,8 @@ public class ConflictService {
     public void propose(Long caseId, ProposeResolutionRequest req) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
-        if (!"InReview".equals(c.getStatus()))
-            throw new AppException("Case must be InReview to propose a resolution", HttpStatus.BAD_REQUEST);
+        if (!"ANALYSING".equals(c.getStatus()))
+            throw new AppException("Case phải ở trạng thái ANALYSING để đề xuất phương án", HttpStatus.BAD_REQUEST);
 
         ResolutionProposal p = ResolutionProposal.builder()
             .conflictCase(c)
@@ -198,11 +226,50 @@ public class ConflictService {
         proposalRepo.save(p);
     }
 
+    /**
+     * SCR-36 Vote mode — bầu Approve/Reject trên một phương án.
+     * Voting bị khoá khi conflict đã Resolved/Escalated/Closed (FDS).
+     * Không cho phép vote 2 lần trên cùng phương án.
+     */
+    @Transactional
+    public void castVote(Long proposalId, CastVoteRequest req) {
+        ResolutionProposal p = proposalRepo.findById(proposalId)
+            .orElseThrow(() -> new AppException("Proposal not found", HttpStatus.NOT_FOUND));
+        ConflictCase c = p.getConflictCase();
+        if (Set.of("CLOSED", "RAISING").contains(c.getStatus())) {
+            throw new AppException("Conflict đã kết thúc — không thể bầu thêm", HttpStatus.CONFLICT);
+        }
+        StaffMember me = currentStaff();
+        if (voteRepo.findByProposal_ProposalIdAndVoterStaff_StaffId(proposalId, me.getStaffId()).isPresent()) {
+            throw new AppException("Bạn đã bầu cho phương án này rồi", HttpStatus.CONFLICT);
+        }
+        Vote v = Vote.builder()
+            .conflictCase(c)
+            .proposal(p)
+            .resolveWay(ensureResolveWay(p.getOptionType()))
+            .voterStaff(me)
+            .decision(req.getDecision().toUpperCase())
+            .comment(req.getComment())
+            .build();
+        voteRepo.save(v);
+    }
+
+    /**
+     * SCR-36 — resolve_way (dictionary) ứng với Resolution Type của proposal.
+     * Cột vote.resolve_way_id NOT NULL sẵn có trong DB nên phải set; lazily
+     * seed dictionary nếu chưa có (code = optionType). Tránh phải sửa schema.
+     */
+    private ResolveWay ensureResolveWay(String optionType) {
+        String code = (optionType == null || optionType.isBlank()) ? "OTHER" : optionType.trim();
+        return resolveWayRepo.findByCode(code).orElseGet(() ->
+            resolveWayRepo.save(ResolveWay.builder().code(code).name(code).active(true).build()));
+    }
+
     @Transactional
     public void respond(Long caseId, Long proposalId, RespondProposalRequest req) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
-        if (Set.of("Escalated", "Closed").contains(c.getStatus()))
+        if (Set.of("RAISING", "CLOSED").contains(c.getStatus()))
             throw new AppException("Case has been escalated/closed, responses are locked", HttpStatus.CONFLICT);
 
         var p = proposalRepo.findById(proposalId)
@@ -231,10 +298,10 @@ public class ConflictService {
                 .stream().anyMatch(p -> "Pending".equals(p.getResponseStatus()));
             if (hasPending && !req.isForce())
                 throw new AppException("Còn đề xuất chưa được phản hồi", HttpStatus.CONFLICT);
-            c.setStatus("Resolved");
+            c.setStatus("CLOSED");
             auditAction = "UPDATE";
         } else {
-            c.setStatus("Escalated");
+            c.setStatus("RAISING");
             auditAction = "ESCALATE";
         }
         c.setUpdatedAt(OffsetDateTime.now());
@@ -273,7 +340,7 @@ public class ConflictService {
 
         // GIAI ĐOẠN 4 — số liệu thật thay cho hardcode:
         long pendingReports = reportRepo.findAllByOrderByCreatedAtDesc().stream()
-            .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
+            .filter(r -> "SENT".equalsIgnoreCase(r.getStatus()))
             .count();
         long pendingRequests = hiringRequestRepo
             .findByStatusIgnoreCaseOrderByCreatedAtDesc("PENDING").size();
@@ -320,7 +387,7 @@ public class ConflictService {
 
     public List<ConflictCaseDto> getDashboardRecentConflicts() {
         return conflictRepo.findAllByOrderByDetectedAtDesc().stream()
-            .filter(c -> "Open".equals(c.getStatus()) || "InReview".equals(c.getStatus()))
+            .filter(c -> "DETECTED".equals(c.getStatus()) || "ANALYSING".equals(c.getStatus()))
             .map(this::toDto)
             .limit(5)
             .collect(Collectors.toList());
@@ -329,7 +396,7 @@ public class ConflictService {
     public List<PendingReportDto> getDashboardPendingReports() {
         // GIAI ĐOẠN 4 — báo cáo PENDING thật từ DB thay cho dữ liệu giả.
         return reportRepo.findAllByOrderByCreatedAtDesc().stream()
-            .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
+            .filter(r -> "SENT".equalsIgnoreCase(r.getStatus()))
             .limit(5)
             .map(r -> PendingReportDto.builder()
                 .id(r.getReportId())
@@ -349,7 +416,7 @@ public class ConflictService {
         if (totalVal > overAllocationThreshold) {
             boolean exists = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
                 .anyMatch(c -> c.getStaff().getStaffId().equals(staffId)
-                    && Set.of("Open", "InReview").contains(c.getStatus()));
+                    && Set.of("DETECTED", "ANALYSING").contains(c.getStatus()));
 
             if (!exists) {
                 var staff = staffRepo.findById(staffId)
@@ -357,8 +424,8 @@ public class ConflictService {
 
                 ConflictCase newCase = ConflictCase.builder()
                     .staff(staff)
-                    .conflictType("OverAllocation")
-                    .status("Open")
+                    .conflictType("OVER_ALLOCATION")
+                    .status("DETECTED")
                     .description("Hệ thống tự động phát hiện nhân sự " + staff.getFullName()
                         + " bị over-allocated với tổng hiệu suất đạt " + totalVal + "%.")
                     .build();
@@ -371,12 +438,12 @@ public class ConflictService {
     @Transactional
     public ConflictCaseDto raiseFlag(RaiseConflictFlagRequest req) {
         StaffMember staff = currentStaff();
-        String type = VALID_CONFLICT_TYPES.contains(req.getConflictType()) ? req.getConflictType() : "Other";
+        String type = VALID_CONFLICT_TYPES.contains(req.getConflictType()) ? req.getConflictType() : "OTHER";
 
         ConflictCase newCase = ConflictCase.builder()
             .staff(staff)
             .conflictType(type)
-            .status("Open")
+            .status("DETECTED")
             .description("[Staff tự báo cáo] " + req.getDescription())
             .build();
         var saved = conflictRepo.save(newCase);

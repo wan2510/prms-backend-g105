@@ -31,7 +31,9 @@ public class ProjectController {
 
     private final ProjectService svc;
 
+    /** SCR-27 — GET mở thêm cho Director (read-only, service tự phân nhánh theo role). */
     @GetMapping
+    @PreAuthorize("hasAnyRole('PROJECT_MANAGER','DIRECTOR')")
     public List<ProjectDto> list() {
         return svc.listMine();
     }

@@ -26,6 +26,13 @@ public class CurrentUserService {
                 .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
     }
 
+    /** SCR-27/28 — kiểm tra role của user hiện tại (truyền tên role, không prefix ROLE_). */
+    public boolean hasRole(String role) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> ("ROLE_" + role).equals(a.getAuthority()));
+    }
+
     public StaffMember getStaff() {
         StaffMember staff = getAccount().getStaff();
         if (staff == null) {

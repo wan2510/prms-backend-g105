@@ -14,8 +14,13 @@ import lombok.*;
  * spring.jpa.hibernate.ddl-auto=update nên Hibernate tự tạo bảng khi chạy;
  * script SQL tương ứng có trong db/migration để dùng khi cần chạy tay.
  */
-@Entity @Table(name = "report")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "report")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class Report {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -31,10 +36,10 @@ public class Report {
     private Project project;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "sender_staff_id", nullable = false)
+    @JoinColumn(name = "created_by_staff_id", nullable = false)
     private StaffMember senderStaff;
 
-    @Column(name = "summary", columnDefinition = "NVARCHAR(MAX)", nullable = false)
+    @Column(name = "content", columnDefinition = "NVARCHAR(MAX)")
     private String summary;
 
     // PENDING | REVIEWED | REJECTED
@@ -51,6 +56,12 @@ public class Report {
     @Column(name = "reviewed_at")
     private OffsetDateTime reviewedAt;
 
+    @Column(name = "title", nullable = false, length = 250)
+    private String title;
+
+    @Column(name = "department_id")
+    private Integer departmentId;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -60,6 +71,9 @@ public class Report {
     @PrePersist
     void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
-        if (status == null) status = "PENDING";
+        if (title == null)
+            title = "(no title)";
+        if (status == null)
+            status = "DRAFT";
     }
 }

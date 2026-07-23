@@ -38,7 +38,7 @@ public class SkillUpdateRequest {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "skill_request_id")
+    @Column(name = "skill_update_request_id")
     private Long skillRequestId;
 
     /** Requesting staff member (UC-05 BR-01: max one PENDING per skill). */
@@ -53,7 +53,7 @@ public class SkillUpdateRequest {
 
     /** Target proficiency/job level requested (optional — "add skill" requests). */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "requested_level_id")
+    @JoinColumn(name = "target_level_id")
     private JobLevel requestedLevel;
 
     @Column(name = "justification", length = 500, nullable = false)
@@ -100,7 +100,7 @@ public class SkillUpdateRequest {
 
     // ── Audit / soft delete (Soft Deletion Policy, TDS) ─────────────────
 
-    @Column(name = "deleted", nullable = false)
+    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
 
     @Column(name = "created_at", nullable = false)

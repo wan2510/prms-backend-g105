@@ -5,8 +5,13 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity @Table(name = "escalation_case")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "escalation_case")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class EscalationCase {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -46,8 +51,9 @@ public class EscalationCase {
     private OffsetDateTime updatedAt;
 
     @PrePersist
-    void prePersist() {
+    public void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
-        if (status == null) status = "PENDING";
+        if (status == null)
+            status = "PENDING";
     }
 }

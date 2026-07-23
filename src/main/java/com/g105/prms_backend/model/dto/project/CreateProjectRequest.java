@@ -17,4 +17,7 @@ public class CreateProjectRequest {
     /** Id dự án Azure DevOps để liên kết/đồng bộ (tuỳ chọn). */
     @Size(max = 200)
     private String azureDevopsProjectId;
+
+    /** true (mặc định) = PM tạo dự án thì hệ thống tạo LUÔN project trên Azure DevOps. */
+    private Boolean createAzureProject;
 }

@@ -62,7 +62,9 @@ public class ReportService {
                 .type(r.getReportType() != null ? r.getReportType().getCode() : null)
                 .typeName(r.getReportType() != null ? r.getReportType().getName() : null)
                 .projectName(r.getProject() != null ? r.getProject().getProjectName() : null)
+                .projectId(r.getProject() != null ? r.getProject().getProjectId() : null)
                 .senderName(r.getSenderStaff() != null ? r.getSenderStaff().getFullName() : null)
+                .senderStaffId(r.getSenderStaff() != null ? r.getSenderStaff().getStaffId() : null)
                 .summary(r.getSummary())
                 .status(r.getStatus())
                 .reviewedByName(r.getReviewedBy() != null ? r.getReviewedBy().getFullName() : null)
@@ -72,8 +74,33 @@ public class ReportService {
                 .build();
     }
 
+    /**
+     * SCR-39/42 Display Condition — data scope theo role (FDS):
+     * [TL] team mình, [PM] dự án mình sở hữu (+ report do chính mình gửi),
+     * [RM, HR, Director] toàn trung tâm.
+     */
+    private boolean inScope(Report r, String roleCode, StaffMember me) {
+        if (!"TEAM_LEAD".equals(roleCode) && !"PROJECT_MANAGER".equals(roleCode)) return true;
+        if (me == null) return false;
+        boolean own = r.getSenderStaff() != null
+                && me.getStaffId().equals(r.getSenderStaff().getStaffId());
+        if (own) return true;
+        if ("TEAM_LEAD".equals(roleCode)) {
+            return me.getTeam() != null && r.getSenderStaff() != null
+                    && r.getSenderStaff().getTeam() != null
+                    && me.getTeam().getTeamId().equals(r.getSenderStaff().getTeam().getTeamId());
+        }
+        // PROJECT_MANAGER: report gắn với dự án mình sở hữu
+        return r.getProject() != null && r.getProject().getOwnerPm() != null
+                && me.getStaffId().equals(r.getProject().getOwnerPm().getStaffId());
+    }
+
     public List<ReportDto> list(String status, String type, Long projectId) {
+        UserAccount account = currentAccount();
+        String roleCode = account.getRole().getCode();
+        StaffMember me = account.getStaff();
         return reportRepo.findAllByOrderByCreatedAtDesc().stream()
+                .filter(r -> inScope(r, roleCode, me))
                 .filter(r -> status == null || status.isBlank() || status.equalsIgnoreCase(r.getStatus()))
                 .filter(r -> type == null || type.isBlank()
                         || (r.getReportType() != null && type.equalsIgnoreCase(r.getReportType().getCode())))
@@ -84,8 +111,13 @@ public class ReportService {
     }
 
     public ReportDto detail(Long id) {
-        return toDto(reportRepo.findById(id)
-                .orElseThrow(() -> new AppException("Không tìm thấy báo cáo", HttpStatus.NOT_FOUND)));
+        Report r = reportRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy báo cáo", HttpStatus.NOT_FOUND));
+        UserAccount account = currentAccount();
+        if (!inScope(r, account.getRole().getCode(), account.getStaff())) {
+            throw new AppException("Báo cáo này ngoài phạm vi dữ liệu của bạn", HttpStatus.FORBIDDEN);
+        }
+        return toDto(r);
     }
 
     @Transactional
@@ -105,10 +137,47 @@ public class ReportService {
                 .project(project)
                 .senderStaff(currentStaff())
                 .summary(req.getSummary())
-                .status("PENDING")
+                .status("SENT")
                 .build();
 
         return toDto(reportRepo.save(r));
+    }
+
+    /**
+     * SCR-41 (UC-41) — sửa report của CHÍNH MÌNH, chỉ khi còn PENDING
+     * (đã REVIEWED/REJECTED thì nội dung đã được RM xử lý, không sửa nữa).
+     * Cùng field và rule với create (FDS: "Same fields and rules as SCR-40").
+     */
+    @Transactional
+    public ReportDto update(Long id, CreateReportRequest req) {
+        Report r = reportRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy báo cáo", HttpStatus.NOT_FOUND));
+
+        StaffMember me = currentStaff();
+        if (r.getSenderStaff() == null || me == null
+                || !r.getSenderStaff().getStaffId().equals(me.getStaffId())) {
+            throw new AppException("Chỉ được sửa báo cáo do chính bạn tạo", HttpStatus.FORBIDDEN);
+        }
+        if (!"SENT".equals(r.getStatus())) {
+            throw new AppException("Báo cáo đã được RM xử lý, không thể sửa nữa", HttpStatus.CONFLICT);
+        }
+
+        var type = reportTypeRepo.findAll().stream()
+                .filter(t -> t.getCode().equalsIgnoreCase(req.getTypeCode()))
+                .findFirst()
+                .orElseThrow(() -> new AppException("Loại báo cáo không hợp lệ", HttpStatus.BAD_REQUEST));
+        var project = req.getProjectId() != null
+                ? projectRepo.findById(req.getProjectId())
+                        .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND))
+                : null;
+
+        r.setReportType(type);
+        r.setProject(project);
+        r.setSummary(req.getSummary());
+        r.setUpdatedAt(OffsetDateTime.now());
+        ReportDto dto = toDto(reportRepo.save(r));
+        audit("UPDATE", id, null, "{\"typeCode\":\"" + req.getTypeCode() + "\"}");
+        return dto;
     }
 
     /** RM duyệt/từ chối báo cáo. */
@@ -116,11 +185,13 @@ public class ReportService {
     public ReportDto review(Long id, ReviewReportRequest req) {
         Report r = reportRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy báo cáo", HttpStatus.NOT_FOUND));
-        if (!"PENDING".equals(r.getStatus())) {
+        if (!"SENT".equals(r.getStatus())) {
             throw new AppException("Báo cáo đã được xử lý trước đó", HttpStatus.CONFLICT);
         }
         String oldStatus = r.getStatus();
-        String newStatus = "APPROVE".equals(req.getAction()) ? "REVIEWED" : "REJECTED";
+        // chk_report_status: DRAFT|SENT|RECEIVED|ARCHIVED|DELETED
+        // duyệt → RECEIVED (RM đã nhận/duyệt), từ chối → ARCHIVED (lưu trữ, DB không có 'REJECTED').
+        String newStatus = "APPROVE".equals(req.getAction()) ? "RECEIVED" : "ARCHIVED";
         r.setStatus(newStatus);
         r.setReviewNote(req.getReviewNote());
         r.setReviewedBy(currentStaff());

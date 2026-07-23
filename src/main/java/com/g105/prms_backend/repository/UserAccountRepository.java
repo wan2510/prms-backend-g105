@@ -23,6 +23,14 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Intege
 
     List<UserAccount> findByStatusAndUpdatedAtBefore(String status, OffsetDateTime cutoff);
 
+    /** SCR-06 — Account List (Admin): toàn bộ tài khoản chưa xoá mềm, kèm role + staff. */
+    @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role LEFT JOIN FETCH ua.staff "
+            + "WHERE ua.deleted = false ORDER BY ua.createdAt DESC")
+    List<UserAccount> findAllWithRoleAndStaff();
+
+    /** SCR-06/07 BR — đếm Admin đang ACTIVE (chặn gỡ Admin cuối cùng). */
+    long countByRole_CodeAndStatusAndDeletedFalse(String roleCode, String status);
+
     /**
      * UC-13 — accounts created within a date range ("Newly Created" filter for
      * the new-staff export), joined with their staff profile.

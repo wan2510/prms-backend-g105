@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
+import com.g105.prms_backend.model.dto.conflict.CastVoteRequest;
 import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
 import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
@@ -63,11 +64,21 @@ public class ConflictController {
         return svc.analysis(staffId);
     }
 
+    // SCR-36 Propose mode: TL/RM/PM/Director đề xuất phương án (case phải InReview).
     @PostMapping("/{id}/proposals")
-    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','DIRECTOR')")
     public ResponseEntity<Void> propose(@PathVariable Long id,
                                         @Valid @RequestBody ProposeResolutionRequest req) {
-        svc.propose(id, req); 
+        svc.propose(id, req);
+        return ResponseEntity.ok().build();
+    }
+
+    // SCR-36 Vote mode: TL/RM/PM/Director bầu Approve/Reject trên một phương án.
+    @PostMapping("/proposals/{proposalId}/vote")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','DIRECTOR')")
+    public ResponseEntity<Void> vote(@PathVariable Long proposalId,
+                                     @Valid @RequestBody CastVoteRequest req) {
+        svc.castVote(proposalId, req);
         return ResponseEntity.ok().build();
     }
 

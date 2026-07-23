@@ -14,4 +14,11 @@ public class ProposalDto {
     String respondedByName;
     OffsetDateTime respondedAt;
     OffsetDateTime createdAt;
+
+    // SCR-36 — vote tally trên phương án này
+    int approveCount;
+    int rejectCount;
+    int voteCount;
+    /** Vote của user hiện tại trên phương án: APPROVE | REJECT | null (chưa vote). */
+    String myVote;
 }

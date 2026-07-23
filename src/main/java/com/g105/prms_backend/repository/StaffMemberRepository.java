@@ -58,4 +58,9 @@ public interface StaffMemberRepository extends JpaRepository<StaffMember, Intege
     @Query("SELECT COUNT(s) FROM StaffMember s WHERE s.deleted = false "
             + "AND s.team.teamLead.staffId = :tlStaffId")
     long countByTeamLead(@Param("tlStaffId") Integer tlStaffId);
+
+    /** TL team management: danh sách thành viên thuộc team TL phụ trách. */
+    @Query("SELECT s FROM StaffMember s WHERE s.deleted = false "
+            + "AND s.team.teamLead.staffId = :tlStaffId ORDER BY s.fullName")
+    List<StaffMember> findTeamMembersByTeamLead(@Param("tlStaffId") Integer tlStaffId);
 }

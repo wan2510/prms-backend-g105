@@ -35,7 +35,11 @@ import com.g105.prms_backend.model.dto.azure.AzureWorkItemDto;
  * Sync thất bại không làm hỏng nghiệp vụ PRMS (bên gọi tự quyết định nuốt lỗi).
  */
 @Service
+@lombok.RequiredArgsConstructor
 public class AzureDevOpsClient {
+
+    /** SCR-53 — config lưu DB (Admin nhập qua UI) được ƯU TIÊN hơn properties. */
+    private final com.g105.prms_backend.repository.SystemConfigRepository configRepo;
 
     @Value("${azure.devops.organization:}")
     private String organization;
@@ -51,29 +55,103 @@ public class AzureDevOpsClient {
             .build();
     private final ObjectMapper mapper = new ObjectMapper();
 
-    // ── Cấu hình ────────────────────────────────────────────────────────
+    // ── Cấu hình (SCR-53: DB trước, properties fallback) ────────────────
+
+    private java.util.Optional<com.g105.prms_backend.model.entity.SystemConfig> dbConfig() {
+        try {
+            return configRepo.findTopByOrderByConfigIdAsc();
+        } catch (Exception e) {
+            // Bảng chưa tồn tại (lần chạy đầu trước khi ddl-auto tạo) -> fallback properties
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    /** Org hiệu lực: DB (nếu có giá trị) > properties. */
+    public String effectiveOrganization() {
+        return dbConfig().map(c -> c.getOrganization()).filter(AzureDevOpsClient::notBlank)
+                .orElse(organization);
+    }
+
+    private String effectivePat() {
+        return dbConfig().map(c -> c.getPatToken()).filter(AzureDevOpsClient::notBlank)
+                .orElse(pat);
+    }
+
+    private String effectiveApiVersion() {
+        return dbConfig().map(c -> c.getApiVersion()).filter(AzureDevOpsClient::notBlank)
+                .orElse(apiVersion);
+    }
+
+    /** SCR-53 — nguồn config đang hiệu lực (hiển thị cho Admin): DATABASE | PROPERTIES | NONE. */
+    public String configSource() {
+        boolean db = dbConfig().map(c -> notBlank(c.getOrganization()) && notBlank(c.getPatToken()))
+                .orElse(false);
+        if (db) return "DATABASE";
+        return (notBlank(organization) && notBlank(pat)) ? "PROPERTIES" : "NONE";
+    }
 
     public boolean isConfigured() {
-        return organization != null && !organization.isBlank()
-                && pat != null && !pat.isBlank();
+        return notBlank(effectiveOrganization()) && notBlank(effectivePat());
     }
 
     private void requireConfigured() {
         if (!isConfigured()) {
             throw new AppException(
-                    "Azure DevOps chưa được cấu hình. Cần đặt azure.devops.organization và azure.devops.pat.",
+                    "Azure DevOps chưa được cấu hình. Admin cần nhập Organization + PAT ở màn System Config.",
                     HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 
     private String baseUrl() {
-        return "https://dev.azure.com/" + organization.trim();
+        return "https://dev.azure.com/" + effectiveOrganization().trim();
     }
 
     private String authHeader() {
         // Azure DevOps Basic auth: base64 của ":<PAT>"
-        String token = ":" + pat.trim();
+        String token = ":" + effectivePat().trim();
         return "Basic " + Base64.getEncoder().encodeToString(token.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * SCR-53 — Test Connection: thử gọi danh sách project với credential được
+     * truyền vào (chưa lưu); org/pat null → dùng config đang hiệu lực.
+     * Trả về số project thấy được; lỗi -> AppException với thông điệp rõ.
+     */
+    public int testConnection(String testOrg, String testPat) {
+        String org = notBlank(testOrg) ? testOrg.trim() : effectiveOrganization();
+        String token = notBlank(testPat) ? testPat.trim() : effectivePat();
+        if (!notBlank(org) || !notBlank(token)) {
+            throw new AppException("Thiếu Organization hoặc PAT để kiểm tra kết nối.",
+                    HttpStatus.BAD_REQUEST);
+        }
+        String auth = "Basic " + Base64.getEncoder()
+                .encodeToString((":" + token).getBytes(StandardCharsets.UTF_8));
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create("https://dev.azure.com/" + org
+                            + "/_apis/projects?api-version=" + effectiveApiVersion()))
+                    .timeout(Duration.ofSeconds(30))
+                    .header("Authorization", auth)
+                    .header("Accept", "application/json")
+                    .GET().build();
+            HttpResponse<String> res = http.send(req,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (res.statusCode() >= 200 && res.statusCode() < 300) {
+                JsonNode root = mapper.readTree(res.body());
+                return root.path("count").asInt(root.path("value").size());
+            }
+            throw new AppException("Azure DevOps từ chối kết nối (HTTP " + res.statusCode()
+                    + ") — kiểm tra lại Organization/PAT.", HttpStatus.BAD_GATEWAY);
+        } catch (AppException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AppException("Không kết nối được Azure DevOps: " + e.getMessage(),
+                    HttpStatus.BAD_GATEWAY);
+        }
     }
 
     private String enc(String s) {
@@ -123,7 +201,7 @@ public class AzureDevOpsClient {
     public List<AzureProjectDto> listProjects() {
         requireConfigured();
         JsonNode root = send("GET",
-                baseUrl() + "/_apis/projects?api-version=" + apiVersion, null, null);
+                baseUrl() + "/_apis/projects?api-version=" + effectiveApiVersion(), null, null);
         List<AzureProjectDto> out = new ArrayList<>();
         for (JsonNode p : root.path("value")) {
             out.add(AzureProjectDto.builder()
@@ -147,7 +225,7 @@ public class AzureDevOpsClient {
                 + "WHERE [System.TeamProject] = @project "
                 + "ORDER BY [System.ChangedDate] DESC\"}";
         JsonNode idsRoot = send("POST",
-                baseUrl() + "/" + enc(project) + "/_apis/wit/wiql?api-version=" + apiVersion,
+                baseUrl() + "/" + enc(project) + "/_apis/wit/wiql?api-version=" + effectiveApiVersion(),
                 "application/json", wiql);
 
         List<String> ids = new ArrayList<>();
@@ -163,7 +241,7 @@ public class AzureDevOpsClient {
         JsonNode itemsRoot = send("GET",
                 baseUrl() + "/_apis/wit/workitems?ids=" + csv
                         + "&fields=System.Id,System.Title,System.State,System.WorkItemType,System.AssignedTo"
-                        + "&api-version=" + apiVersion,
+                        + "&api-version=" + effectiveApiVersion(),
                 null, null);
 
         List<AzureWorkItemDto> out = new ArrayList<>();
@@ -184,7 +262,7 @@ public class AzureDevOpsClient {
         }
         JsonNode res = send("POST",
                 baseUrl() + "/" + enc(project) + "/_apis/wit/workitems/$" + enc(wiType)
-                        + "?api-version=" + apiVersion,
+                        + "?api-version=" + effectiveApiVersion(),
                 "application/json-patch+json", patch.toString());
         return toDto(res);
     }
@@ -203,9 +281,110 @@ public class AzureDevOpsClient {
             throw new AppException("Không có trường nào để cập nhật", HttpStatus.BAD_REQUEST);
         }
         JsonNode res = send("PATCH",
-                baseUrl() + "/_apis/wit/workitems/" + workItemId + "?api-version=" + apiVersion,
+                baseUrl() + "/_apis/wit/workitems/" + workItemId + "?api-version=" + effectiveApiVersion(),
                 "application/json-patch+json", patch.toString());
         return toDto(res);
+    }
+
+    // ── EXT: tạo PROJECT mới trên Azure (bất đồng bộ) ───────────────────
+
+    /**
+     * Tạo project mới trên Azure DevOps và trả về ID project vừa tạo.
+     * Azure tạo project bất đồng bộ: POST -> "operation" -> poll đến khi
+     * succeeded -> GET project để lấy id. Dùng khi PM tạo dự án trong PRMS.
+     */
+    public String createProject(String name, String description) {
+        requireConfigured();
+        String projName = sanitizeProjectName(name);
+        if (projName.isBlank()) {
+            throw new AppException("Tên dự án không hợp lệ để tạo trên Azure DevOps",
+                    HttpStatus.BAD_REQUEST);
+        }
+        String templateId = pickProcessTemplateId();
+
+        ObjectNode body = mapper.createObjectNode();
+        body.put("name", projName);
+        body.put("description", description == null ? "" : description);
+        ObjectNode caps = mapper.createObjectNode();
+        ObjectNode vc = mapper.createObjectNode();
+        vc.put("sourceControlType", "Git");
+        caps.set("versioncontrol", vc);
+        ObjectNode pt = mapper.createObjectNode();
+        pt.put("templateTypeId", templateId);
+        caps.set("processTemplate", pt);
+        body.set("capabilities", caps);
+        body.put("visibility", "private");
+
+        JsonNode op = send("POST",
+                baseUrl() + "/_apis/projects?api-version=" + effectiveApiVersion(),
+                "application/json", body.toString());
+        String opId = op.path("id").asText(null);
+        if (opId != null && !opId.isBlank()) {
+            waitForOperation(opId);
+        }
+        JsonNode proj = send("GET",
+                baseUrl() + "/_apis/projects/" + enc(projName) + "?api-version=" + effectiveApiVersion(),
+                null, null);
+        String id = proj.path("id").asText(null);
+        return (id != null && !id.isBlank()) ? id : projName;
+    }
+
+    /** Chọn process template: ưu tiên Basic -> Agile -> cái đầu; fallback GUID Agile. */
+    private String pickProcessTemplateId() {
+        try {
+            JsonNode root = send("GET",
+                    baseUrl() + "/_apis/process/processes?api-version=" + effectiveApiVersion(), null, null);
+            String first = null, agile = null, basic = null;
+            for (JsonNode p : root.path("value")) {
+                String id = p.path("id").asText(null);
+                String nm = p.path("name").asText("");
+                if (first == null) first = id;
+                if ("Agile".equalsIgnoreCase(nm)) agile = id;
+                if ("Basic".equalsIgnoreCase(nm)) basic = id;
+            }
+            if (basic != null) return basic;
+            if (agile != null) return agile;
+            if (first != null) return first;
+        } catch (Exception ignore) {
+            // dùng fallback
+        }
+        return "adcc42ab-9882-485e-a3ed-7678f01f66bc"; // Agile (built-in)
+    }
+
+    /** Poll operation cho tới khi succeeded (tối đa ~60s). */
+    private void waitForOperation(String operationId) {
+        String url = baseUrl() + "/_apis/operations/" + enc(operationId)
+                + "?api-version=" + effectiveApiVersion();
+        for (int i = 0; i < 30; i++) {
+            JsonNode op = send("GET", url, null, null);
+            String status = op.path("status").asText("");
+            if ("succeeded".equalsIgnoreCase(status)) return;
+            if ("failed".equalsIgnoreCase(status) || "cancelled".equalsIgnoreCase(status)) {
+                throw new AppException("Tạo project Azure thất bại (operation " + status + ")",
+                        HttpStatus.BAD_GATEWAY);
+            }
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AppException("Tạo project Azure quá thời gian chờ", HttpStatus.GATEWAY_TIMEOUT);
+    }
+
+    /** Chuẩn hoá tên project cho hợp lệ với Azure (bỏ ký tự cấm, tối đa 64). */
+    private String sanitizeProjectName(String name) {
+        if (name == null) return "";
+        String s = name.trim()
+                .replaceAll("[\\\\/:*?\"<>|;#$+={}\\[\\],]", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (s.length() > 64) s = s.substring(0, 64).trim();
+        while (!s.isEmpty() && (s.charAt(0) == '_' || s.charAt(0) == '.')) {
+            s = s.substring(1).trim();
+        }
+        return s;
     }
 
     // ── helpers ─────────────────────────────────────────────────────────

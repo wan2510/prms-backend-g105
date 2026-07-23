@@ -4,8 +4,13 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity @Table(name = "job_level")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "job_level")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class JobLevel {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,7 +29,8 @@ public class JobLevel {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
-    // NEW (DB: job_level.is_active NOT NULL DEFAULT 1) - old entity had no active flag
+    // NEW (DB: job_level.is_active NOT NULL DEFAULT 1) - old entity had no active
+    // flag
     @Column(name = "is_active", nullable = false)
     private boolean active;
 

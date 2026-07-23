@@ -2,11 +2,29 @@ package com.g105.prms_backend.model.entity;
 
 import java.time.OffsetDateTime;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
-@Entity @Table(name = "audit_log")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "audit_log")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class AuditLog {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -20,7 +38,8 @@ public class AuditLog {
     @Column(name = "entity_name", nullable = false, length = 100)
     private String entityType;
 
-    // DB: entity_id is NVARCHAR(50), not UUID -> generic string id of the target row
+    // DB: entity_id is NVARCHAR(50), not UUID -> generic string id of the target
+    // row
     @Column(name = "entity_id", nullable = false, length = 50)
     private String entityId;
 
@@ -45,7 +64,8 @@ public class AuditLog {
     private OffsetDateTime timestamp;
 
     @PrePersist
-    void prePersist() {
-        if (timestamp == null) timestamp = OffsetDateTime.now();
+    public void prePersist() {
+        if (timestamp == null)
+            timestamp = OffsetDateTime.now();
     }
 }

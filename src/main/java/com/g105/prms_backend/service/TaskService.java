@@ -12,9 +12,11 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.task.CreateTaskRequest;
 import com.g105.prms_backend.model.dto.task.TaskDto;
 import com.g105.prms_backend.model.dto.task.UpdateTaskRequest;
+import com.g105.prms_backend.model.entity.Milestone;
 import com.g105.prms_backend.model.entity.Project;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.model.entity.Task;
+import com.g105.prms_backend.repository.MilestoneRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.TaskRepository;
@@ -31,23 +33,39 @@ public class TaskService {
 
     private final TaskRepository taskRepo;
     private final ProjectRepository projectRepo;
+    private final MilestoneRepository milestoneRepo;
     private final StaffMemberRepository staffRepo;
     private final CurrentUserService currentUser;
     private final AzureDevOpsClient azure;
 
     // ── đọc ─────────────────────────────────────────────────────────────
 
-    public List<TaskDto> list(Long projectId) {
+    public List<TaskDto> list(Long projectId, Long milestoneId) {
+        // SCR-28: Director xem read-only TOÀN BỘ task (lọc theo projectId/milestone nếu có).
+        if (currentUser.hasRole("DIRECTOR")) {
+            List<Task> all = (projectId != null)
+                    ? taskRepo.findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(projectId)
+                    : taskRepo.findByDeletedFalseOrderByCreatedAtDesc();
+            return all.stream()
+                    .filter(t -> matchesMilestone(t, milestoneId))
+                    .map(this::toDto).collect(Collectors.toList());
+        }
         Integer me = currentUser.getStaff().getStaffId();
         List<Task> tasks = (projectId != null)
                 ? taskRepo.findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(projectId)
                 : taskRepo.findByProject_OwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me);
-        // Chỉ trả task thuộc dự án PM sở hữu (khi lọc theo projectId cũng phải kiểm tra)
+        // Chỉ trả task thuộc dự án PM sở hữu; lọc thêm theo milestone nếu có.
         return tasks.stream()
                 .filter(t -> t.getProject() != null && t.getProject().getOwnerPm() != null
                         && me.equals(t.getProject().getOwnerPm().getStaffId()))
+                .filter(t -> matchesMilestone(t, milestoneId))
                 .map(this::toDto)
                 .collect(Collectors.toList());
+    }
+
+    private boolean matchesMilestone(Task t, Long milestoneId) {
+        if (milestoneId == null) return true;
+        return t.getMilestone() != null && milestoneId.equals(t.getMilestone().getMilestoneId());
     }
 
     // ── tạo ─────────────────────────────────────────────────────────────
@@ -58,6 +76,7 @@ public class TaskService {
 
         Task task = Task.builder()
                 .project(project)
+                .milestone(resolveMilestone(req.getMilestoneId(), project))
                 .assignedStaff(resolveStaff(req.getAssignedStaffId()))
                 .title(req.getTitle())
                 .description(req.getDescription())
@@ -83,7 +102,9 @@ public class TaskService {
         if (req.getTitle() != null) task.setTitle(req.getTitle());
         if (req.getDescription() != null) task.setDescription(req.getDescription());
         if (req.getStatus() != null) task.setStatus(normalizeStatus(req.getStatus()));
-        if (req.getAssignedStaffId() != null) task.setAssignedStaff(resolveStaff(req.getAssignedStaffId()));
+        // SCR-30: chỉ đổi assignee khi field CÓ MẶT trong request; null tường minh = unassign.
+        if (req.isAssignedStaffIdPresent()) task.setAssignedStaff(resolveStaff(req.getAssignedStaffId()));
+        if (req.isMilestoneIdPresent()) task.setMilestone(resolveMilestone(req.getMilestoneId(), task.getProject()));
 
         if (req.isSyncToAzure() && task.getAzureWorkItemId() != null) {
             pushToAzureSafe(task, /* create */ false);
@@ -124,6 +145,16 @@ public class TaskService {
     @Transactional
     public List<TaskDto> importFromAzure(Long projectId) {
         Project project = requireOwnedProject(projectId);
+        return importForProject(project);
+    }
+
+    /**
+     * SCR-53 — phần import lõi, tách ra để Admin Manual Sync (SystemConfigService)
+     * chạy được trên MỌI project đã liên kết mà không vướng check "PM sở hữu".
+     * Luồng PM (importFromAzure) vẫn giữ nguyên owner check ở trên.
+     */
+    @Transactional
+    public List<TaskDto> importForProject(Project project) {
         if (!azure.isConfigured()) {
             throw new AppException("Azure DevOps chưa được cấu hình.", HttpStatus.SERVICE_UNAVAILABLE);
         }
@@ -133,7 +164,7 @@ public class TaskService {
                     HttpStatus.BAD_REQUEST);
         }
 
-        var existing = taskRepo.findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(projectId);
+        var existing = taskRepo.findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(project.getProjectId());
         java.util.Map<Long, Task> byWorkItem = existing.stream()
                 .filter(t -> t.getAzureWorkItemId() != null)
                 .collect(Collectors.toMap(Task::getAzureWorkItemId, t -> t, (a, b) -> a));
@@ -162,11 +193,12 @@ public class TaskService {
     }
 
     private String prmsStatusFromAzure(String state) {
-        if (state == null) return "TODO";
+        if (state == null) return "PENDING";
         String s = state.trim().toLowerCase();
-        if (s.equals("doing") || s.equals("active") || s.equals("in progress")) return "DOING";
-        if (s.equals("done") || s.equals("closed") || s.equals("completed") || s.equals("resolved")) return "DONE";
-        return "TODO";
+        if (s.equals("doing") || s.equals("active") || s.equals("in progress")) return "RECEIVED";
+        if (s.equals("done") || s.equals("closed") || s.equals("completed") || s.equals("resolved")) return "FULFILLED";
+        if (s.equals("removed")) return "CANCELLED";
+        return "PENDING";
     }
 
     // ── Azure sync (an toàn) ────────────────────────────────────────────
@@ -195,21 +227,25 @@ public class TaskService {
     private String azureState(String prmsStatus) {
         if (prmsStatus == null) return "To Do";
         return switch (prmsStatus.toUpperCase()) {
-            case "DOING" -> "Doing";
-            case "DONE" -> "Done";
-            default -> "To Do";
+            case "RECEIVED", "REQUESTING", "CHECKED", "SUBMITTED" -> "Doing";
+            case "FULFILLED", "CANCELLED" -> "Done";
+            default -> "To Do"; // PENDING
         };
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
 
+    /** Bộ giá trị DUY NHẤT khớp DB CHECK `chk_task_status`. */
+    private static final java.util.Set<String> VALID_STATUS = java.util.Set.of(
+            "PENDING", "RECEIVED", "REQUESTING", "CHECKED", "SUBMITTED", "FULFILLED", "CANCELLED");
+
     private String normalizeStatus(String status) {
-        if (status == null || status.isBlank()) return "TODO";
+        if (status == null || status.isBlank()) return "PENDING";
         String s = status.trim().toUpperCase();
-        return switch (s) {
-            case "TODO", "DOING", "DONE" -> s;
-            default -> throw new AppException("Trạng thái task không hợp lệ (TODO/DOING/DONE)", HttpStatus.BAD_REQUEST);
-        };
+        if (VALID_STATUS.contains(s)) return s;
+        throw new AppException(
+                "Trạng thái task không hợp lệ (PENDING/RECEIVED/REQUESTING/CHECKED/SUBMITTED/FULFILLED/CANCELLED)",
+                HttpStatus.BAD_REQUEST);
     }
 
     private Project requireOwnedProject(Long projectId) {
@@ -234,6 +270,18 @@ public class TaskService {
         return task;
     }
 
+    private Milestone resolveMilestone(Long milestoneId, Project project) {
+        if (milestoneId == null) return null;
+        Milestone m = milestoneRepo.findById(milestoneId)
+                .filter(x -> !x.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy milestone", HttpStatus.NOT_FOUND));
+        if (m.getProject() == null || project == null
+                || !project.getProjectId().equals(m.getProject().getProjectId())) {
+            throw new AppException("Milestone không thuộc dự án của task này", HttpStatus.BAD_REQUEST);
+        }
+        return m;
+    }
+
     private StaffMember resolveStaff(Integer staffId) {
         if (staffId == null) return null;
         return staffRepo.findById(staffId)
@@ -250,6 +298,8 @@ public class TaskService {
                 .status(t.getStatus())
                 .assignedStaffId(t.getAssignedStaff() != null ? t.getAssignedStaff().getStaffId() : null)
                 .assignedStaffName(t.getAssignedStaff() != null ? t.getAssignedStaff().getFullName() : null)
+                .milestoneId(t.getMilestone() != null ? t.getMilestone().getMilestoneId() : null)
+                .milestoneName(t.getMilestone() != null ? t.getMilestone().getName() : null)
                 .azureWorkItemId(t.getAzureWorkItemId())
                 .azureSyncStatus(t.getAzureSyncStatus())
                 .createdAt(t.getCreatedAt())

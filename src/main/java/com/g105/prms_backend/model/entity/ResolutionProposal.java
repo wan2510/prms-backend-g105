@@ -5,8 +5,13 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity @Table(name = "resolution_proposal")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "resolution_proposal")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class ResolutionProposal {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -46,6 +51,7 @@ public class ResolutionProposal {
     @PrePersist
     void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
-        if (responseStatus == null) responseStatus = "Pending";
+        if (responseStatus == null)
+            responseStatus = "Pending";
     }
 }

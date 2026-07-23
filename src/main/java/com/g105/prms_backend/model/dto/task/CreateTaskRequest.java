@@ -18,10 +18,14 @@ public class CreateTaskRequest {
     @Size(max = 2000)
     private String description;
 
-    /** TODO | DOING | DONE — mặc định TODO. */
+    /** PENDING | RECEIVED | REQUESTING | CHECKED | SUBMITTED | FULFILLED | CANCELLED
+     *  — mặc định PENDING (khớp chk_task_status). */
     private String status;
 
     private Integer assignedStaffId;
+
+    /** Milestone (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
+    private Long milestoneId;
 
     /** Nếu true và project có azureDevOpsProjectId + Azure đã cấu hình → tạo work item. */
     private boolean syncToAzure;

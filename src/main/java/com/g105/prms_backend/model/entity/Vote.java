@@ -2,24 +2,33 @@ package com.g105.prms_backend.model.entity;
 
 import java.time.OffsetDateTime;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 /**
- * Replaces the old "ResolutionProposal" entity (which had no matching table).
- * Maps 1:1 to table `vote` in PRMS_Database.sql.
+ * SCR-36 Vote Dialog — 1 phiếu bầu của một người trên MỘT phương án
+ * (ResolutionProposal) của conflict. Map tới bảng `vote`.
  *
- * DB-SYNC NOTE / business mapping:
- *   - old ResolutionProposal.optionType (free-text option) -> resolveWay (FK to dictionary `resolve_way`)
- *   - old ResolutionProposal.proposedBy  -> voterStaff (the staff proposing/casting this vote)
- *   - old ResolutionProposal.description -> comment
- *   - old ResolutionProposal.responseStatus (Pending/Accepted/Rejected/Superseded)
- *         -> decision (AGREE/DISAGREE/ABSTAIN), per DB CHECK constraint chk_vote_decision.
- *     The first vote a staff casts for a conflict IS the "proposal" (decision=AGREE);
- *     other stakeholders "respond" by casting their own vote (AGREE/DISAGREE/ABSTAIN)
- *     for the same conflict. uq_vote_conflict_voter enforces one vote per (conflict, voter).
- *   - old ResolutionProposal.respondedAt/respondedBy -> voted_at / voterStaff (a vote is
- *     a single atomic act, there is no separate "response" record in this schema).
+ * SCR-36 (chốt 2026-07-22): vote gắn vào PROPOSAL (không phải chọn 1 resolve_way
+ * chung cho cả conflict như thiết kế cũ). Cột `proposal_id` được bổ sung
+ * (ddl-auto=update tự thêm; bảng vote trước đây là bảng chết, trống). Cột
+ * `resolve_way_id` (NOT NULL sẵn có trong DB) vẫn được set = resolve_way ứng
+ * với Resolution Type của proposal (ConflictService.ensureResolveWay) để không
+ * phải sửa schema. `decision` = APPROVE | REJECT (spec SCR-36).
+ * "Không vote 2 lần trên cùng proposal" enforce ở service.
  */
 @Entity @Table(name = "vote")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
@@ -30,9 +39,16 @@ public class Vote {
     private Long voteId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "conflict_case_id", nullable = false)
+    @JoinColumn(name = "conflict_id", nullable = false)
     private ConflictCase conflictCase;
 
+    /** SCR-36 — phương án được bầu. Nullable ở DB để ddl-auto thêm cột an toàn;
+     *  service luôn set. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "proposal_id")
+    private ResolutionProposal proposal;
+
+    /** Giữ cột NOT NULL sẵn có; set = resolve_way ứng Resolution Type của proposal. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "resolve_way_id", nullable = false)
     private ResolveWay resolveWay;
@@ -41,6 +57,7 @@ public class Vote {
     @JoinColumn(name = "voter_staff_id", nullable = false)
     private StaffMember voterStaff;
 
+    /** APPROVE | REJECT (SCR-36 Vote mode). */
     @Column(name = "decision", nullable = false, length = 30)
     private String decision;
 
