@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.g105.prms_backend.model.dto.task.CreateTaskRequest;
 import com.g105.prms_backend.model.dto.task.TaskDto;
+import com.g105.prms_backend.model.dto.task.TaskAssignableStaffDto;
 import com.g105.prms_backend.model.dto.task.UpdateTaskRequest;
 import com.g105.prms_backend.service.TaskService;
 
@@ -40,6 +41,12 @@ public class TaskController {
     public List<TaskDto> list(@RequestParam(required = false) Long projectId,
                               @RequestParam(required = false) Long milestoneId) {
         return svc.list(projectId, milestoneId);
+    }
+
+    /** SCR-30: dropdown chỉ lấy staff có allocation do request TL→PM đã được duyệt. */
+    @GetMapping("/assignable-staff")
+    public List<TaskAssignableStaffDto> listAssignableStaff(@RequestParam Long projectId) {
+        return svc.listAssignableStaff(projectId);
     }
 
     @PostMapping

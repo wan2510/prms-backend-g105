@@ -11,12 +11,16 @@ import org.springframework.transaction.annotation.Transactional;
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.task.CreateTaskRequest;
 import com.g105.prms_backend.model.dto.task.TaskDto;
+import com.g105.prms_backend.model.dto.task.TaskAssignableStaffDto;
 import com.g105.prms_backend.model.dto.task.UpdateTaskRequest;
 import com.g105.prms_backend.model.entity.Milestone;
 import com.g105.prms_backend.model.entity.Project;
+import com.g105.prms_backend.model.entity.ProjectScope;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.model.entity.Task;
 import com.g105.prms_backend.repository.MilestoneRepository;
+import com.g105.prms_backend.repository.ProjectScopeRepository;
+import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.TaskRepository;
@@ -34,6 +38,8 @@ public class TaskService {
     private final TaskRepository taskRepo;
     private final ProjectRepository projectRepo;
     private final MilestoneRepository milestoneRepo;
+    private final ProjectScopeRepository scopeRepo;
+    private final AssignmentRepository assignmentRepo;
     private final StaffMemberRepository staffRepo;
     private final CurrentUserService currentUser;
     private final AzureDevOpsClient azure;
@@ -68,6 +74,22 @@ public class TaskService {
         return t.getMilestone() != null && milestoneId.equals(t.getMilestone().getMilestoneId());
     }
 
+    /** SCR-30: PM chỉ thấy staff có allocation CONFIRMED/ACTIVE sinh từ request đã duyệt. */
+    public List<TaskAssignableStaffDto> listAssignableStaff(Long projectId) {
+        requireOwnedProject(projectId);
+        return assignmentRepo.findTaskAssignableByProject(projectId).stream()
+                .collect(Collectors.toMap(
+                        a -> a.getStaff().getStaffId(),
+                        a -> TaskAssignableStaffDto.builder()
+                                .staffId(a.getStaff().getStaffId())
+                                .fullName(a.getStaff().getFullName())
+                                .allocationPercent(a.getAllocationPercent())
+                                .build(),
+                        (left, right) -> left,
+                        java.util.LinkedHashMap::new))
+                .values().stream().toList();
+    }
+
     // ── tạo ─────────────────────────────────────────────────────────────
 
     @Transactional
@@ -77,7 +99,8 @@ public class TaskService {
         Task task = Task.builder()
                 .project(project)
                 .milestone(resolveMilestone(req.getMilestoneId(), project))
-                .assignedStaff(resolveStaff(req.getAssignedStaffId()))
+                .scope(resolveScope(req.getScopeId(), project))
+                .assignedStaff(resolveStaff(req.getAssignedStaffId(), project))
                 .title(req.getTitle())
                 .description(req.getDescription())
                 .status(normalizeStatus(req.getStatus()))
@@ -103,8 +126,9 @@ public class TaskService {
         if (req.getDescription() != null) task.setDescription(req.getDescription());
         if (req.getStatus() != null) task.setStatus(normalizeStatus(req.getStatus()));
         // SCR-30: chỉ đổi assignee khi field CÓ MẶT trong request; null tường minh = unassign.
-        if (req.isAssignedStaffIdPresent()) task.setAssignedStaff(resolveStaff(req.getAssignedStaffId()));
+        if (req.isAssignedStaffIdPresent()) task.setAssignedStaff(resolveStaff(req.getAssignedStaffId(), task.getProject()));
         if (req.isMilestoneIdPresent()) task.setMilestone(resolveMilestone(req.getMilestoneId(), task.getProject()));
+        if (req.isScopeIdPresent()) task.setScope(resolveScope(req.getScopeId(), task.getProject()));
 
         if (req.isSyncToAzure() && task.getAzureWorkItemId() != null) {
             pushToAzureSafe(task, /* create */ false);
@@ -282,10 +306,26 @@ public class TaskService {
         return m;
     }
 
-    private StaffMember resolveStaff(Integer staffId) {
+    private ProjectScope resolveScope(Long scopeId, Project project) {
+        if (scopeId == null) return null;
+        ProjectScope scope = scopeRepo.findById(scopeId)
+                .filter(x -> !x.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy scope item", HttpStatus.NOT_FOUND));
+        if (scope.getProject() == null || project == null
+                || !project.getProjectId().equals(scope.getProject().getProjectId())) {
+            throw new AppException("Scope item không thuộc dự án của task này", HttpStatus.BAD_REQUEST);
+        }
+        return scope;
+    }
+
+    private StaffMember resolveStaff(Integer staffId, Project project) {
         if (staffId == null) return null;
-        return staffRepo.findById(staffId)
+        StaffMember staff = staffRepo.findById(staffId)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự được giao", HttpStatus.NOT_FOUND));
+        if (!assignmentRepo.existsTaskAssignableByProjectAndStaff(project.getProjectId(), staffId)) {
+            throw new AppException("Chỉ được giao task cho nhân sự có allocation CONFIRMED/ACTIVE do TL đề xuất và PM duyệt trong dự án này", HttpStatus.CONFLICT);
+        }
+        return staff;
     }
 
     private TaskDto toDto(Task t) {
@@ -300,6 +340,8 @@ public class TaskService {
                 .assignedStaffName(t.getAssignedStaff() != null ? t.getAssignedStaff().getFullName() : null)
                 .milestoneId(t.getMilestone() != null ? t.getMilestone().getMilestoneId() : null)
                 .milestoneName(t.getMilestone() != null ? t.getMilestone().getName() : null)
+                .scopeId(t.getScope() != null ? t.getScope().getScopeId() : null)
+                .scopeDescription(t.getScope() != null ? t.getScope().getDescription() : null)
                 .azureWorkItemId(t.getAzureWorkItemId())
                 .azureSyncStatus(t.getAzureSyncStatus())
                 .createdAt(t.getCreatedAt())

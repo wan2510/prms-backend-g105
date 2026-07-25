@@ -219,7 +219,7 @@ public class StaffManagementService {
                 .employeeCode(req.getEmployeeCode())
                 .fullName(req.getFullName())
                 .phone(req.getPhone())
-                .contractType(req.getContractType() != null ? req.getContractType() : "FullTime")
+                .contractType(req.getContractType() != null ? req.getContractType() : "FULL_TIME")
                 .activeFrom(req.getStartDate())
                 .activeTo(req.getEndDate())
                 .status(HrStatus.STAFF_ACTIVE) // new profile is created ACTIVE
@@ -332,7 +332,8 @@ public class StaffManagementService {
         }
 
         audit.log(currentUser.getAccount(), "StaffMember", id,
-                activating ? "ACTIVATE" : "DEACTIVATE", oldStatus, staff.getStatus());
+                activating ? "ACTIVATE" : "DEACTIVATE",
+                "{\"status\":\"" + oldStatus + "\"}", "{\"status\":\"" + staff.getStatus() + "\"}");
         return toDto(staff);
     }
 }

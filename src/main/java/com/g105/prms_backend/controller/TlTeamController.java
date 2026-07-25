@@ -36,6 +36,12 @@ public class TlTeamController {
         return svc.listMembers();
     }
 
+    /** SCR-48 — ứng viên allocation: chỉ nhân sự role STAFF trong team TL. */
+    @GetMapping("/staff-candidates")
+    public List<TlTeamMemberDto> staffCandidates() {
+        return svc.listStaffCandidates();
+    }
+
     @GetMapping("/projects")
     public List<TeamProjectOptionDto> projects() {
         return svc.assignableProjects();

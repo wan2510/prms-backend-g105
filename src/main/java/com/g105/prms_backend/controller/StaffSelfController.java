@@ -16,30 +16,33 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/staff")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('STAFF')")
 public class StaffSelfController {
 
     private final StaffSelfService svc;
 
     /**
      * Toàn bộ lịch sử phân công của chính mình (FT: "Công việc của tôi").
+     * SCR-37 "All (authenticated)": mọi role đã đăng nhập đều xem được phân công
+     * của CHÍNH MÌNH (service dùng currentUser.getStaff()).
      */
     @GetMapping("/my-assignments")
+    @PreAuthorize("isAuthenticated()")
     public List<MyAssignmentDto> myAssignments() {
         return svc.getMyAssignments();
     }
 
     /**
-     * Chỉ các phân công đang/sắp diễn ra (dùng cho mục "Lịch phân công" trên
-     * menu).
+     * Chỉ các phân công đang/sắp diễn ra (dùng cho workload SCR-37).
      */
     @GetMapping("/my-schedule")
+    @PreAuthorize("isAuthenticated()")
     public List<MyAssignmentDto> mySchedule() {
         return svc.getMyUpcomingAssignments();
     }
 
-    /** SCR-23 — Staff dashboard (số liệu thật). */
+    /** SCR-38 — Staff dashboard (số liệu thật) — chỉ Staff. */
     @GetMapping("/dashboard")
+    @PreAuthorize("hasRole('STAFF')")
     public StaffDashboardDto dashboard() {
         return svc.getDashboard();
     }

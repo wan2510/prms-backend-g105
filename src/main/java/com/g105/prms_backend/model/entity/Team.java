@@ -5,8 +5,13 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity @Table(name = "department")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Entity
+@Table(name = "department")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class Team {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -23,7 +28,7 @@ public class Team {
     @Column(name = "description", length = 500)
     private String description;
 
-    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
+    @Column(name = "is_deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
 
     @Column(name = "code", nullable = false, length = 50)
@@ -41,7 +46,8 @@ public class Team {
     @PrePersist
     void prePersist() {
         createdAt = updatedAt = OffsetDateTime.now();
-        if (code == null) code = "DEP-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        if (code == null)
+            code = "DEP-" + java.util.UUID.randomUUID().toString().substring(0, 8);
         active = true;
     }
 }

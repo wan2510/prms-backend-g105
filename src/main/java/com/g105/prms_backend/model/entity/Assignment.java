@@ -41,6 +41,13 @@ public class Assignment {
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 
+    /**
+     * Request đã được PM duyệt tạo ra allocation này. Null là allocation legacy/direct
+     * và không đủ điều kiện để PM giao task theo SCR-30.
+     */
+    @Column(name = "allocation_request_id")
+    private Long allocationRequestId;
+
     @Column(name = "effort_percent", nullable = false, precision = 5, scale = 2)
     private BigDecimal allocationPercent;
 

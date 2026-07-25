@@ -32,10 +32,6 @@ import lombok.RequiredArgsConstructor;
  * - PM: xem & sửa planning của CHỈ dự án mình sở hữu.
  * - Director: xem read-only mọi dự án (chỉ qua endpoint GET).
  *
- * Ghi chú docs↔code: UC-21 BR-01 "milestone target date phải nằm trong
- * khoảng ngày của project" KHÔNG enforce được vì bảng `project` hiện không
- * có start/end date (chỉ có name/status/owner). Cần bổ sung ngày cho Project
- * (thuộc SCR-27) trước khi áp rule này — xem báo cáo phiên.
  */
 @Service
 @RequiredArgsConstructor
@@ -61,6 +57,7 @@ public class PlanningService {
     @Transactional
     public MilestoneDto createMilestone(CreateMilestoneRequest req) {
         Project project = ownedProject(req.getProjectId());
+        validateMilestoneDates(project, req.getStartDate(), req.getEndDate());
         Milestone m = Milestone.builder()
                 .project(project)
                 .name(req.getName())
@@ -79,6 +76,8 @@ public class PlanningService {
                 .filter(x -> !x.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy milestone", HttpStatus.NOT_FOUND));
         ownedProject(m.getProject().getProjectId()); // PM sở hữu dự án chứa milestone
+
+        validateMilestoneDates(m.getProject(), req.getStartDate(), req.getEndDate());
 
         m.setName(req.getName());
         m.setStartDate(req.getStartDate());
@@ -160,6 +159,17 @@ public class PlanningService {
                     HttpStatus.BAD_REQUEST);
         }
         return s;
+    }
+
+    /** UC-21 BR-01: milestone không vượt timeline project và end không trước start. */
+    private void validateMilestoneDates(Project project, java.time.LocalDate start, java.time.LocalDate end) {
+        if (start == null || end == null || end.isBefore(start)) {
+            throw new AppException("Ngày kết thúc milestone phải lớn hơn hoặc bằng ngày bắt đầu", HttpStatus.BAD_REQUEST);
+        }
+        if (project.getStartDate() != null && start.isBefore(project.getStartDate())
+                || project.getEndDate() != null && end.isAfter(project.getEndDate())) {
+            throw new AppException("Thời gian milestone phải nằm trong lịch dự án", HttpStatus.BAD_REQUEST);
+        }
     }
 
     private MilestoneDto toDto(Milestone m) {

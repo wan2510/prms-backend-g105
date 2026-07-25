@@ -9,6 +9,7 @@ import lombok.Data;
 public class TlDashboardDto {
     private long teamMemberCount;        // Thành viên thuộc team TL phụ trách
     private long openSkillRequestCount;  // Skill request đang mở của team (PENDING/SCHEDULED/REVIEWED)
-    private long teamConflictCount;      // Conflict Open/InReview của thành viên team
+    private long teamConflictCount;      // Conflict chưa CLOSED của thành viên team
     private long pendingEvaluationCount; // Lịch đánh giá kỹ năng đang chờ Staff phản hồi (PENDING)
+    private long pendingAllocationRequestCount; // Yêu cầu nguồn lực đang chờ TL chọn nhân sự (SUBMITTED)
 }

@@ -4,7 +4,6 @@ import java.time.LocalDate;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,9 +19,6 @@ import lombok.Setter;
 @AllArgsConstructor
 public class CreateLeaveRequestRequest {
 
-    @NotBlank(message = "Loại nghỉ phép là bắt buộc")
-    @Pattern(regexp = "Annual|Sick|Unpaid|Maternity|Paternity|Compassionate|Other",
-            message = "Loại nghỉ phép không hợp lệ")
     private String type;
 
     @NotNull(message = "Ngày bắt đầu là bắt buộc")

@@ -63,4 +63,15 @@ public interface StaffMemberRepository extends JpaRepository<StaffMember, Intege
     @Query("SELECT s FROM StaffMember s WHERE s.deleted = false "
             + "AND s.team.teamLead.staffId = :tlStaffId ORDER BY s.fullName")
     List<StaffMember> findTeamMembersByTeamLead(@Param("tlStaffId") Integer tlStaffId);
+
+    /**
+     * Ứng viên hợp lệ cho allocation (SCR-48): nhân sự thuộc team TL phụ trách VÀ
+     * có tài khoản role = STAFF. Join sang UserAccount để lấy role (StaffMember
+     * không lưu role); qua đó tự loại chính TL và các role khác (PM/RM/HR...).
+     */
+    @Query("SELECT s FROM StaffMember s, UserAccount ua "
+            + "WHERE ua.staff = s AND s.deleted = false AND ua.deleted = false "
+            + "AND s.team.teamLead.staffId = :tlStaffId AND UPPER(ua.role.code) = 'STAFF' "
+            + "ORDER BY s.fullName")
+    List<StaffMember> findStaffCandidatesByTeamLead(@Param("tlStaffId") Integer tlStaffId);
 }

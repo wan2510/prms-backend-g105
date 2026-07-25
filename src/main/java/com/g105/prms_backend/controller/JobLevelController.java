@@ -36,7 +36,8 @@ public class JobLevelController {
             'HR',
             'RESOURCE_MANAGER',
             'PROJECT_MANAGER',
-            'TEAM_LEAD'
+            'TEAM_LEAD',
+            'STAFF'
         )
     """)
     public List<DictionaryItemDto> getAll() {

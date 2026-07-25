@@ -45,6 +45,16 @@ public class UpdateTaskRequest {
         this.milestoneIdPresent = true;
     }
 
+    private Long scopeId;
+
+    @JsonIgnore
+    private boolean scopeIdPresent;
+
+    public void setScopeId(Long scopeId) {
+        this.scopeId = scopeId;
+        this.scopeIdPresent = true;
+    }
+
     /** Nếu true → đẩy thay đổi title/status sang Azure work item đã liên kết. */
     private boolean syncToAzure;
 }

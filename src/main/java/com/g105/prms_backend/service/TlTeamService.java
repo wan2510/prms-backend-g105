@@ -62,6 +62,31 @@ public class TlTeamService {
         }).collect(Collectors.toList());
     }
 
+    /**
+     * SCR-48 — ứng viên cho allocation: CHỈ nhân sự role STAFF trong team TL
+     * (loại chính TL và các role khác). Dùng cho dropdown "Gửi nhân sự".
+     */
+    public List<TlTeamMemberDto> listStaffCandidates() {
+        Integer me = currentUser.getStaff().getStaffId();
+        return staffRepo.findStaffCandidatesByTeamLead(me).stream().map(s -> {
+            BigDecimal total = assignmentRepo.sumAllocationByStaff(s.getStaffId());
+            List<String> projs = assignmentRepo.findActiveByStaff(s.getStaffId()).stream()
+                    .filter(a -> a.getProject() != null)
+                    .map(a -> a.getProject().getProjectName())
+                    .distinct().collect(Collectors.toList());
+            return TlTeamMemberDto.builder()
+                    .staffId(s.getStaffId())
+                    .fullName(s.getFullName())
+                    .jobPositionName(s.getJobPosition() != null ? s.getJobPosition().getName() : null)
+                    .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
+                    .status(s.getStatus())
+                    .totalAllocationPercent(total != null ? total.intValue() : 0)
+                    .activeProjectCount(projs.size())
+                    .projectNames(projs)
+                    .build();
+        }).collect(Collectors.toList());
+    }
+
     public List<TeamProjectOptionDto> assignableProjects() {
         return projectRepo.findAll().stream()
                 .filter(p -> !p.isDeleted())

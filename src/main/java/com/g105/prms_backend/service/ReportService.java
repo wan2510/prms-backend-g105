@@ -198,7 +198,10 @@ public class ReportService {
         r.setReviewedAt(OffsetDateTime.now());
         r.setUpdatedAt(OffsetDateTime.now());
         ReportDto dto = toDto(reportRepo.save(r));
-        audit("REVIEW", id, oldStatus, newStatus + (req.getReviewNote() != null ? " — " + req.getReviewNote() : ""));
+        audit("REVIEW", id, "{\"status\":\"" + oldStatus + "\"}",
+                "{\"status\":\"" + newStatus
+                        + (req.getReviewNote() != null ? " — " + req.getReviewNote().replace("\"", "'") : "")
+                        + "\"}");
         return dto;
     }
 }

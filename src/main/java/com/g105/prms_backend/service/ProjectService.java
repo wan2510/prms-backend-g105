@@ -25,7 +25,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ProjectService {
 
-    private static final Set<String> VALID_STATUS = Set.of("ACTIVE", "COMPLETED", "CANCELLED");
+    // Khớp DB chk_project_status: CREATED|PENDING|ACTIVE|DELAYED|CANCELLED|FULFILLED|REACTIVATED.
+    // "Hoàn thành" ánh xạ FULFILLED (DB không có COMPLETED).
+    private static final Set<String> VALID_STATUS = Set.of("ACTIVE", "FULFILLED", "CANCELLED");
 
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
@@ -50,6 +52,7 @@ public class ProjectService {
 
     @Transactional
     public ProjectDto create(CreateProjectRequest req) {
+        validateProjectDates(req.getStartDate(), req.getEndDate());
         String azureKey = blankToNull(req.getAzureDevopsProjectId());
         String azureNote = null;
         // Mặc định BẬT tạo project Azure (createAzureProject null hoặc true); PM có thể bỏ chọn.
@@ -69,6 +72,8 @@ public class ProjectService {
                 .ownerPm(currentUser.getStaff())
                 .status(normalizeStatus(req.getStatus()))
                 .azureDevopsProjectId(azureKey)
+                .startDate(req.getStartDate())
+                .endDate(req.getEndDate())
                 .deleted(false)
                 .build();
         ProjectDto dto = toDto(projectRepo.save(project));
@@ -79,6 +84,9 @@ public class ProjectService {
     @Transactional
     public ProjectDto update(Long id, UpdateProjectRequest req) {
         Project project = requireOwned(id);
+        java.time.LocalDate start = req.getStartDate() != null ? req.getStartDate() : project.getStartDate();
+        java.time.LocalDate end = req.getEndDate() != null ? req.getEndDate() : project.getEndDate();
+        validateProjectDates(start, end);
         if (req.getProjectName() != null && !req.getProjectName().isBlank()) {
             project.setProjectName(req.getProjectName());
         }
@@ -88,6 +96,8 @@ public class ProjectService {
         if (req.getAzureDevopsProjectId() != null) {
             project.setAzureDevopsProjectId(blankToNull(req.getAzureDevopsProjectId()));
         }
+        if (req.getStartDate() != null) project.setStartDate(req.getStartDate());
+        if (req.getEndDate() != null) project.setEndDate(req.getEndDate());
         return toDto(projectRepo.save(project));
     }
 
@@ -115,7 +125,7 @@ public class ProjectService {
         if (status == null || status.isBlank()) return "ACTIVE";
         String s = status.trim().toUpperCase();
         if (!VALID_STATUS.contains(s)) {
-            throw new AppException("Trạng thái dự án không hợp lệ (ACTIVE/COMPLETED/CANCELLED)",
+            throw new AppException("Trạng thái dự án không hợp lệ (ACTIVE/FULFILLED/CANCELLED)",
                     HttpStatus.BAD_REQUEST);
         }
         return s;
@@ -123,6 +133,12 @@ public class ProjectService {
 
     private String blankToNull(String s) {
         return (s == null || s.isBlank()) ? null : s.trim();
+    }
+
+    private void validateProjectDates(java.time.LocalDate start, java.time.LocalDate end) {
+        if (start != null && end != null && end.isBefore(start)) {
+            throw new AppException("Ngày kết thúc dự án phải lớn hơn hoặc bằng ngày bắt đầu", HttpStatus.BAD_REQUEST);
+        }
     }
 
     private ProjectDto toDto(Project p) {
@@ -133,6 +149,8 @@ public class ProjectService {
                 .azureDevopsProjectId(p.getAzureDevopsProjectId())
                 .ownerPmId(p.getOwnerPm() != null ? p.getOwnerPm().getStaffId() : null)
                 .ownerPmName(p.getOwnerPm() != null ? p.getOwnerPm().getFullName() : null)
+                .startDate(p.getStartDate())
+                .endDate(p.getEndDate())
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
                 .build();

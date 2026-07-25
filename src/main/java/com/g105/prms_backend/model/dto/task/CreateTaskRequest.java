@@ -27,6 +27,9 @@ public class CreateTaskRequest {
     /** Milestone (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
     private Long milestoneId;
 
+    /** Scope item (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
+    private Long scopeId;
+
     /** Nếu true và project có azureDevOpsProjectId + Azure đã cấu hình → tạo work item. */
     private boolean syncToAzure;
 }

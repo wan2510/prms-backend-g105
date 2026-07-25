@@ -5,6 +5,7 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.model.dto.dashboard.PmDashboardDto;
+import com.g105.prms_backend.repository.AllocationRequestRepository;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
@@ -20,11 +21,18 @@ import lombok.RequiredArgsConstructor;
 public class PmDashboardService {
 
     private static final Set<String> ACTIVE_ASSIGNMENT = Set.of("active", "confirmed");
-    private static final Set<String> OPEN_CONFLICT = Set.of("open", "inreview");
+    /**
+     * Conflict "đang mở" = mọi trạng thái CHƯA đóng. Từ vựng thật của
+     * chk_conflict_status: DETECTED | ANALYSING | RESOLVING | RAISING | DECIDED |
+     * UPDATED | CLOSED — nên chỉ cần loại CLOSED (trước đây so với "open"/"inreview"
+     * nên bộ đếm luôn bằng 0).
+     */
+    private static final Set<String> CLOSED_CONFLICT = Set.of("closed");
 
     private final ProjectRepository projectRepo;
     private final AssignmentRepository assignmentRepo;
     private final ConflictCaseRepository conflictRepo;
+    private final AllocationRequestRepository allocationRequestRepo;
     private final CurrentUserService currentUser;
 
     public PmDashboardDto getDashboard() {
@@ -52,7 +60,14 @@ public class PmDashboardService {
                 .count();
 
         long openConflicts = conflictRepo.findByPmStaffId(me).stream()
-                .filter(c -> c.getStatus() != null && OPEN_CONFLICT.contains(c.getStatus().toLowerCase()))
+                .filter(c -> c.getStatus() == null || !CLOSED_CONFLICT.contains(c.getStatus().toLowerCase()))
+                .count();
+
+        // Yêu cầu nguồn lực TL đã gửi ứng viên, đang chờ chính PM này duyệt (SCR-47).
+        // Dùng làm badge "cần xử lý" trên dashboard/menu — thay cho realtime notification.
+        long pendingApproval = allocationRequestRepo
+                .findByRequestedByPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me).stream()
+                .filter(r -> "REVIEWED".equalsIgnoreCase(r.getStatus()))
                 .count();
 
         return PmDashboardDto.builder()
@@ -60,6 +75,7 @@ public class PmDashboardService {
                 .teamMemberCount(teamMembers)
                 .activeAssignmentCount(activeAssignments)
                 .openConflictCount(openConflicts)
+                .pendingApprovalCount(pendingApproval)
                 .build();
     }
 }

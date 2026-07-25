@@ -188,8 +188,10 @@ public class ResourceRequirementService {
         hr.setApprovedByDirector(currentUser.getStaff());
         hr.setUpdatedAt(OffsetDateTime.now());
         HiringRequestDto dto = toDto(hiringRequestRepo.save(hr));
-        audit("DIRECTOR_DECISION", id, oldStatus,
-                req.getDecision() + (req.getReason() != null ? " — " + req.getReason() : ""));
+        audit("DIRECTOR_DECISION", id, "{\"status\":\"" + oldStatus + "\"}",
+                "{\"status\":\"" + req.getDecision()
+                        + (req.getReason() != null ? " — " + req.getReason().replace("\"", "'") : "")
+                        + "\"}");
         return dto;
     }
 
@@ -199,17 +201,26 @@ public class ResourceRequirementService {
         HiringRequest hr = hiringRequestRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng",
                         HttpStatus.NOT_FOUND));
-        Set<String> allowedFrom = Set.of("APPROVED", "INPROGRESS");
-        if (!allowedFrom.contains(hr.getStatus() == null ? "" : hr.getStatus().toUpperCase())) {
+        // chk_hrq_status KHÔNG có INPROGRESS → bỏ hẳn: chỉ APPROVED mới cập nhật được,
+        // và chỉ đặt được FULFILLED (đã tuyển đủ). Các trạng thái khác dùng luồng riêng
+        // (Director APPROVED/REJECTED, RM recall → CANCELLED).
+        if (!"APPROVED".equalsIgnoreCase(hr.getStatus() == null ? "" : hr.getStatus())) {
             throw new AppException(
-                    "Chỉ cập nhật được khi yêu cầu đã được Director duyệt (APPROVED/INPROGRESS)",
+                    "Chỉ cập nhật được khi yêu cầu đã được Director duyệt (APPROVED)",
                     HttpStatus.CONFLICT);
         }
+        String target = req.getStatus() == null ? "" : req.getStatus().trim().toUpperCase();
+        if (!"FULFILLED".equals(target)) {
+            throw new AppException(
+                    "Chỉ có thể đánh dấu FULFILLED (đã tuyển đủ) sau khi Director duyệt",
+                    HttpStatus.BAD_REQUEST);
+        }
         String oldStatus = hr.getStatus();
-        hr.setStatus(req.getStatus());
+        hr.setStatus("FULFILLED");
         hr.setUpdatedAt(OffsetDateTime.now());
         HiringRequestDto dto = toDto(hiringRequestRepo.save(hr));
-        audit("HR_STATUS_UPDATE", id, oldStatus, req.getStatus());
+        audit("HR_STATUS_UPDATE", id, "{\"status\":\"" + oldStatus + "\"}",
+                "{\"status\":\"" + req.getStatus() + "\"}");
         return dto;
     }
 }

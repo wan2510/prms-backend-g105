@@ -31,6 +31,7 @@ public class LeaveRequestService {
     private final AssignmentRepository assignmentRepo;
     private final CurrentUserService currentUser;
     private final AuditService audit;
+    private final ConflictService conflictService;
 
     private LeaveRequestDto toDto(LeaveRequest l) {
         return LeaveRequestDto.builder()
@@ -126,7 +127,8 @@ public class LeaveRequestService {
         l.setStatus(HrStatus.LEAVE_CANCELLED);
         l.setUpdatedAt(OffsetDateTime.now());
         leaveRepo.save(l);
-        audit.log(currentUser.getAccount(), "LeaveRequest", id, "CANCEL", old, "CANCELLED");
+        audit.log(currentUser.getAccount(), "LeaveRequest", id, "CANCEL",
+                "{\"status\":\"" + old + "\"}", "{\"status\":\"CANCELLED\"}");
         return toDto(l);
     }
 
@@ -156,7 +158,8 @@ public class LeaveRequestService {
         l.setDecidedAt(OffsetDateTime.now());
         l.setUpdatedAt(OffsetDateTime.now());
         leaveRepo.save(l);
-        audit.log(currentUser.getAccount(), "LeaveRequest", id, "DECISION", old, l.getStatus());
+        audit.log(currentUser.getAccount(), "LeaveRequest", id, "DECISION",
+                "{\"status\":\"" + old + "\"}", "{\"status\":\"" + l.getStatus() + "\"}");
 
         // approval succeeds, but warn about overlapping confirmed assignments
         String warning = null;
@@ -178,6 +181,11 @@ public class LeaveRequestService {
             if (!affected.isEmpty()) {
                 warning = "Nhân viên có phân công đang hoạt động trùng với thời gian nghỉ phép. "
                         + "Vui lòng rà soát các phân công bị ảnh hưởng.";
+                // Tự tạo conflict LEAVE_CONFLICT để RM/Director theo dõi & xử lý.
+                conflictService.createLeaveConflict(l.getStaff().getStaffId(),
+                        "Nhân viên " + l.getStaff().getFullName() + " được duyệt nghỉ phép "
+                        + l.getStartDate() + " → " + l.getEndDate() + " trùng " + affected.size()
+                        + " phân công đang hiệu lực.");
             }
         }
 

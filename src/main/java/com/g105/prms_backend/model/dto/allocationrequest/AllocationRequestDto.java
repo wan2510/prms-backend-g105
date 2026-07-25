@@ -1,0 +1,36 @@
+package com.g105.prms_backend.model.dto.allocationrequest;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+
+import lombok.Builder;
+import lombok.Data;
+
+/** DTO hiển thị yêu cầu nguồn lực (SCR-47/48). */
+@Data
+@Builder
+public class AllocationRequestDto {
+    private Long id;
+    private Long projectId;
+    private String projectName;
+    private Long taskId;
+    private String taskTitle;
+    private String requestedByName;
+    private Integer requestedStaffId;
+    private String requestedStaffName;
+    private String reviewedByTlName;
+    private String jobPositionName;
+    private String jobLevelName;
+    private List<String> requiredSkillNames;
+    private Integer quantity;
+    private BigDecimal effortPercent;
+    private LocalDate startDate;
+    private LocalDate endDate;
+    private String status;
+    private String requestNote;
+    private String reviewNote;
+    private Long conflictId;
+    private OffsetDateTime createdAt;
+}

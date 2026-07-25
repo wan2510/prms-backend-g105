@@ -41,7 +41,14 @@ public class StaffSelfService {
         return assignmentRepo.findAllByStaffOrderByStartDateDesc(staffId).stream()
                 .map(a -> MyAssignmentDto.builder()
                 .assignmentId(a.getAssignmentId())
-                .projectName(a.getProject().getProjectName())
+                .projectId(a.getProject() != null ? a.getProject().getProjectId() : null)
+                .projectCode(a.getProject() != null ? a.getProject().getProjectCode() : null)
+                .projectName(a.getProject() != null ? a.getProject().getProjectName() : null)
+                // PM phụ trách dự án + team của chính mình — SCR-24.
+                .projectManagerName(a.getProject() != null && a.getProject().getOwnerPm() != null
+                        ? a.getProject().getOwnerPm().getFullName() : null)
+                .teamName(a.getStaff() != null && a.getStaff().getTeam() != null
+                        ? a.getStaff().getTeam().getTeamName() : null)
                 .allocationPercent(a.getAllocationPercent())
                 .startDate(a.getStartDate())
                 .endDate(a.getEndDate())

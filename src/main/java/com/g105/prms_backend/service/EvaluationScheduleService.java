@@ -175,7 +175,8 @@ public class EvaluationScheduleService {
             requestRepo.save(s.getSkillRequest());
         }
 
-        audit.log(currentUser.getAccount(), "EvaluationSchedule", id, "RESPOND", old, s.getStatus());
+        audit.log(currentUser.getAccount(), "EvaluationSchedule", id, "RESPOND",
+                "{\"status\":\"" + old + "\"}", "{\"status\":\"" + s.getStatus() + "\"}");
         return toDto(s);
     }
 
@@ -205,7 +206,8 @@ public class EvaluationScheduleService {
             requestRepo.save(s.getSkillRequest());
         }
 
-        audit.log(currentUser.getAccount(), "EvaluationSchedule", id, "WITHDRAW", old, s.getStatus());
+        audit.log(currentUser.getAccount(), "EvaluationSchedule", id, "WITHDRAW",
+                "{\"status\":\"" + old + "\"}", "{\"status\":\"" + s.getStatus() + "\"}");
         return toDto(s);
     }
 
@@ -249,8 +251,9 @@ public class EvaluationScheduleService {
             s.setSkillRequest(r);
         }
 
-        // one result per schedule — a REVIEWED request means already sent
-        if (HrStatus.is(r.getStatus(), HrStatus.SKILL_REQ_REVIEWED)) {
+        // one result per schedule — assessedAt != null nghĩa là đã ghi kết quả (REVIEWED cũ).
+        // Không dùng status vì SCHEDULED và REVIEWED nay cùng lưu TESTING (chk_sur_status).
+        if (r.getAssessedAt() != null) {
             throw new AppException("Kết quả đánh giá đã được gửi cho lịch này", HttpStatus.CONFLICT);
         }
 

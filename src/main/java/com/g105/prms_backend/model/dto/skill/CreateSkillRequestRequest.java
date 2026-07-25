@@ -20,7 +20,8 @@ public class CreateSkillRequestRequest {
     @NotNull(message = "Chọn ít nhất một kỹ năng để cập nhật")
     private Integer skillsetId;
 
-    /** Optional target level (level-change requests). */
+    /** Target level mong muốn — BẮT BUỘC (khớp DB target_level_id NOT NULL, UC-05). */
+    @NotNull(message = "Chọn level mong muốn cho yêu cầu nâng kỹ năng")
     private Integer requestedLevelId;
 
     @NotBlank(message = "Lý do là bắt buộc")

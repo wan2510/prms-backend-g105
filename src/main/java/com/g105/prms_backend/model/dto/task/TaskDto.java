@@ -18,6 +18,8 @@ public class TaskDto {
     private String assignedStaffName;
     private Long milestoneId;
     private String milestoneName;
+    private Long scopeId;
+    private String scopeDescription;
     private Long azureWorkItemId;
     private String azureSyncStatus;
     private OffsetDateTime createdAt;

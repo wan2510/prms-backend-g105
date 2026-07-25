@@ -18,11 +18,16 @@ public final class HrStatus {
     public static final String ACCOUNT_PENDING_ACTIVATION = "PENDING_ACTIVATION";
 
     // ── SkillUpdateRequest.status ──
+    // Khớp DB chk_sur_status: PENDING | TESTING | PASSED | NOT_PASSED | CANCELLED.
+    // DB không có ô riêng cho "đã lên lịch" (SCHEDULED) vs "đã có kết quả" (REVIEWED)
+    // nên cả hai đều lưu TESTING; phân biệt runtime bằng SkillUpdateRequest.assessedAt
+    // (đã có kết quả khi assessedAt != null).
     public static final String SKILL_REQ_PENDING = "PENDING";
-    public static final String SKILL_REQ_SCHEDULED = "SCHEDULED";
-    public static final String SKILL_REQ_REVIEWED = "REVIEWED";
-    public static final String SKILL_REQ_COMPLETED = "COMPLETED";
-    public static final String SKILL_REQ_REJECTED = "REJECTED";
+    public static final String SKILL_REQ_SCHEDULED = "TESTING";
+    public static final String SKILL_REQ_REVIEWED = "TESTING";
+    public static final String SKILL_REQ_COMPLETED = "PASSED";
+    public static final String SKILL_REQ_REJECTED = "NOT_PASSED";
+    public static final String SKILL_REQ_CANCELLED = "CANCELLED";
 
     // ── EvaluationSchedule.status ──
     public static final String SCHEDULE_PENDING = "PENDING";

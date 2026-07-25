@@ -5,6 +5,7 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.model.dto.dashboard.TlDashboardDto;
+import com.g105.prms_backend.repository.AllocationRequestRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
 import com.g105.prms_backend.repository.EvaluationScheduleRepository;
 import com.g105.prms_backend.repository.SkillUpdateRequestRepository;
@@ -21,12 +22,14 @@ import lombok.RequiredArgsConstructor;
 public class TlDashboardService {
 
     private static final Set<String> OPEN_SKILL_REQ = Set.of("PENDING", "SCHEDULED", "REVIEWED");
-    private static final Set<String> OPEN_CONFLICT = Set.of("open", "inreview");
+    /** Xem mục CLOSED_CONFLICT ở PmDashboardService — conflict mở = chưa CLOSED. */
+    private static final Set<String> CLOSED_CONFLICT = Set.of("closed");
 
     private final StaffMemberRepository staffRepo;
     private final SkillUpdateRequestRepository skillRequestRepo;
     private final EvaluationScheduleRepository evaluationRepo;
     private final ConflictCaseRepository conflictRepo;
+    private final AllocationRequestRepository allocationRequestRepo;
     private final CurrentUserService currentUser;
 
     public TlDashboardDto getDashboard() {
@@ -39,18 +42,23 @@ public class TlDashboardService {
                 .count();
 
         long teamConflicts = conflictRepo.findByTeamLeadStaffId(me).stream()
-                .filter(c -> c.getStatus() != null && OPEN_CONFLICT.contains(c.getStatus().toLowerCase()))
+                .filter(c -> c.getStatus() == null || !CLOSED_CONFLICT.contains(c.getStatus().toLowerCase()))
                 .count();
 
         long pendingEvaluations = evaluationRepo.findByTeamLead(me).stream()
                 .filter(s -> "PENDING".equalsIgnoreCase(s.getStatus()))
                 .count();
 
+        // Yêu cầu nguồn lực PM đã gửi, đang chờ TL chọn nhân sự (SCR-48) — badge "cần xử lý".
+        long pendingAllocationRequests =
+                allocationRequestRepo.countByStatusIgnoreCaseAndDeletedFalse("SUBMITTED");
+
         return TlDashboardDto.builder()
                 .teamMemberCount(teamMembers)
                 .openSkillRequestCount(openSkillRequests)
                 .teamConflictCount(teamConflicts)
                 .pendingEvaluationCount(pendingEvaluations)
+                .pendingAllocationRequestCount(pendingAllocationRequests)
                 .build();
     }
 }

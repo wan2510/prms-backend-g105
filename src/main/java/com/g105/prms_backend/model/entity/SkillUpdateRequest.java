@@ -51,9 +51,9 @@ public class SkillUpdateRequest {
     @JoinColumn(name = "skill_id", nullable = false)
     private Skillset skillset;
 
-    /** Target proficiency/job level requested (optional — "add skill" requests). */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "target_level_id")
+    /** Target proficiency/job level requested — BẮT BUỘC (khớp DB target_level_id NOT NULL). */
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "target_level_id", nullable = false)
     private JobLevel requestedLevel;
 
     @Column(name = "justification", length = 500, nullable = false)

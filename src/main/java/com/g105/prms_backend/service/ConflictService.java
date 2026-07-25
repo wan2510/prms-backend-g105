@@ -100,12 +100,13 @@ public class ConflictService {
     private ProposalDto toProposalDto(ResolutionProposal p) {
         // SCR-36 — tally vote trên phương án + vote của user hiện tại
         List<Vote> votes = voteRepo.findByProposal_ProposalId(p.getProposalId());
-        int approve = (int) votes.stream().filter(v -> "APPROVE".equalsIgnoreCase(v.getDecision())).count();
-        int reject = (int) votes.stream().filter(v -> "REJECT".equalsIgnoreCase(v.getDecision())).count();
+        // DB chk_vote_decision lưu AGREE/DISAGREE/ABSTAIN; UI (SCR-36) dùng APPROVE/REJECT.
+        int approve = (int) votes.stream().filter(v -> "APPROVE".equals(toUiDecision(v.getDecision()))).count();
+        int reject = (int) votes.stream().filter(v -> "REJECT".equals(toUiDecision(v.getDecision()))).count();
         Integer meId = currentStaffOrNull();
         String myVote = meId == null ? null : votes.stream()
             .filter(v -> v.getVoterStaff() != null && meId.equals(v.getVoterStaff().getStaffId()))
-            .map(Vote::getDecision).findFirst().orElse(null);
+            .map(v -> toUiDecision(v.getDecision())).findFirst().orElse(null);
         return ProposalDto.builder()
             .proposalId(p.getProposalId())
             .optionType(p.getOptionType())
@@ -248,10 +249,29 @@ public class ConflictService {
             .proposal(p)
             .resolveWay(ensureResolveWay(p.getOptionType()))
             .voterStaff(me)
-            .decision(req.getDecision().toUpperCase())
+            .decision(toDbDecision(req.getDecision()))
             .comment(req.getComment())
             .build();
         voteRepo.save(v);
+    }
+
+    // ── Ánh xạ phiếu bầu UI (APPROVE/REJECT) ↔ DB chk_vote_decision (AGREE/DISAGREE/ABSTAIN) ──
+    private static String toDbDecision(String d) {
+        if (d == null) return "ABSTAIN";
+        return switch (d.trim().toUpperCase()) {
+            case "APPROVE", "AGREE" -> "AGREE";
+            case "REJECT", "DISAGREE" -> "DISAGREE";
+            default -> "ABSTAIN";
+        };
+    }
+
+    private static String toUiDecision(String d) {
+        if (d == null) return null;
+        return switch (d.trim().toUpperCase()) {
+            case "AGREE", "APPROVE" -> "APPROVE";
+            case "DISAGREE", "REJECT" -> "REJECT";
+            default -> d.trim().toUpperCase();
+        };
     }
 
     /**
@@ -433,6 +453,31 @@ public class ConflictService {
                 conflictRepo.save(newCase);
             }
         }
+    }
+
+    /**
+     * Tự tạo conflict loại LEAVE_CONFLICT khi nhân sự được duyệt nghỉ phép trùng
+     * với phân công đang hiệu lực (gọi từ LeaveRequestService.decide). Dedup theo
+     * (staff, LEAVE_CONFLICT, DETECTED/ANALYSING) để không tạo trùng.
+     */
+    @Transactional
+    public void createLeaveConflict(Integer staffId, String description) {
+        boolean exists = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
+            .anyMatch(c -> c.getStaff().getStaffId().equals(staffId)
+                && "LEAVE_CONFLICT".equals(c.getConflictType())
+                && Set.of("DETECTED", "ANALYSING").contains(c.getStatus()));
+        if (exists) return;
+
+        var staff = staffRepo.findById(staffId)
+            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
+
+        ConflictCase newCase = ConflictCase.builder()
+            .staff(staff)
+            .conflictType("LEAVE_CONFLICT")
+            .status("DETECTED")
+            .description(description)
+            .build();
+        conflictRepo.save(newCase);
     }
 
     @Transactional

@@ -1,5 +1,7 @@
 package com.g105.prms_backend.model.dto.project;
 
+import java.time.LocalDate;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -20,4 +22,7 @@ public class CreateProjectRequest {
 
     /** true (mặc định) = PM tạo dự án thì hệ thống tạo LUÔN project trên Azure DevOps. */
     private Boolean createAzureProject;
+
+    private LocalDate startDate;
+    private LocalDate endDate;
 }

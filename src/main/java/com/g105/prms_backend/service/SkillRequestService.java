@@ -78,13 +78,15 @@ public class SkillRequestService {
                     HttpStatus.BAD_REQUEST);
         }
 
-        JobLevel requestedLevel = null;
-        if (req.getRequestedLevelId() != null) {
-            requestedLevel = jobLevelRepo.findById(req.getRequestedLevelId())
-                    .filter(JobLevel::isActive)
-                    .orElseThrow(() -> new AppException("Không tìm thấy level yêu cầu",
-                            HttpStatus.NOT_FOUND));
+        // target_level_id là NOT NULL trong DB → level mong muốn BẮT BUỘC (UC-05).
+        // @NotNull ở DTO đã chặn ở tầng validation (trả 400); check này là phòng thủ tầng service.
+        if (req.getRequestedLevelId() == null) {
+            throw new AppException("Level mong muốn là bắt buộc", HttpStatus.BAD_REQUEST);
         }
+        JobLevel requestedLevel = jobLevelRepo.findById(req.getRequestedLevelId())
+                .filter(JobLevel::isActive)
+                .orElseThrow(() -> new AppException("Level mong muốn không tồn tại hoặc không còn hoạt động",
+                        HttpStatus.BAD_REQUEST));
 
         // at most one open request per skill
         if (requestRepo.existsOpenForStaffAndSkill(me.getStaffId(), skill.getSkillsetId())) {
@@ -136,11 +138,13 @@ public class SkillRequestService {
     public SkillRequestDto decide(Long id, HrSkillDecisionRequest req) {
         SkillUpdateRequest r = getActive(id);
 
+        // PENDING = HR quyết trực tiếp; hoặc TESTING đã có kết quả đánh giá (assessedAt != null,
+        // tương ứng trạng thái REVIEWED cũ). TESTING mà chưa có kết quả (mới lên lịch) chưa quyết được.
         boolean decidable = HrStatus.is(r.getStatus(), HrStatus.SKILL_REQ_PENDING)
-                || HrStatus.is(r.getStatus(), HrStatus.SKILL_REQ_REVIEWED);
+                || (HrStatus.is(r.getStatus(), HrStatus.SKILL_REQ_REVIEWED) && r.getAssessedAt() != null);
         if (!decidable) {
             throw new AppException(
-                    "Chỉ quyết định được yêu cầu đang chờ (PENDING) hoặc đã có kết quả đánh giá (REVIEWED)",
+                    "Chỉ quyết định được yêu cầu đang chờ (PENDING) hoặc đã có kết quả đánh giá",
                     HttpStatus.CONFLICT);
         }
 

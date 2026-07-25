@@ -51,6 +51,11 @@ public class Task {
     @JoinColumn(name = "milestone_id")
     private Milestone milestone;
 
+    /** Scope item tùy chọn của cùng project (BF-03). */
+    @ManyToOne
+    @JoinColumn(name = "scope_id")
+    private ProjectScope scope;
+
     // NVARCHAR để lưu Unicode (tiếng Việt); varchar mặc định của SQL Server làm
     // ký tự có dấu biến thành '?'.
     @Column(name = "title", nullable = false, columnDefinition = "NVARCHAR(300)")
@@ -83,6 +88,10 @@ public class Task {
 
     @Column(name = "created_by_pm_id")
     private Integer createdByPmId;
+
+    /** Workflow xác nhận hoàn thành (màn Timesheet): lý do TL từ chối, hiển thị lại cho Staff. */
+    @Column(name = "review_note", columnDefinition = "NVARCHAR(500)")
+    private String reviewNote;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;

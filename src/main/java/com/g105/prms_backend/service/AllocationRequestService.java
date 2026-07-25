@@ -1,0 +1,465 @@
+package com.g105.prms_backend.service;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.allocationrequest.AllocationRequestDto;
+import com.g105.prms_backend.model.dto.allocationrequest.ConfirmAllocationReq;
+import com.g105.prms_backend.model.dto.allocationrequest.CreateAllocationRequestReq;
+import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
+import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
+import com.g105.prms_backend.model.entity.AllocationRequest;
+import com.g105.prms_backend.model.entity.Assignment;
+import com.g105.prms_backend.model.entity.Project;
+import com.g105.prms_backend.model.entity.Skillset;
+import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Task;
+import com.g105.prms_backend.repository.AllocationRequestRepository;
+import com.g105.prms_backend.repository.AssignmentRepository;
+import com.g105.prms_backend.repository.JobLevelRepository;
+import com.g105.prms_backend.repository.JobPositionRepository;
+import com.g105.prms_backend.repository.ProjectRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
+import com.g105.prms_backend.repository.StaffMemberRepository;
+import com.g105.prms_backend.repository.TaskRepository;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * SCR-47/48/49 — Allocation Request (BF-04).
+ *
+ * Vòng đời (khớp chk_ar_status, KHÔNG đổi schema):
+ *   SUBMITTED  — PM tạo yêu cầu. 1 yêu cầu N người => tách thành N dòng, mỗi dòng 1 người.
+ *   REVIEWED   — TL đã gửi 1 ứng viên (role STAFF, trong team TL) cho PM duyệt.
+ *   ALLOCATED  — PM duyệt => sinh 1 dòng `allocation` (CONFIRMED) cho ứng viên.
+ *   CONFLICTED — TL báo không đáp ứng được nhân sự.
+ *   CANCELLED  — PM huỷ yêu cầu khi còn mở.
+ *   FULFILLED  — yêu cầu đã hoàn tất (đóng bởi luồng task/timesheet, không set ở đây).
+ *
+ * PM từ chối ứng viên (reject) => quay lại SUBMITTED để TL chọn người khác;
+ * không dùng trạng thái mới nên không phải sửa CHECK constraint.
+ */
+@Service
+@RequiredArgsConstructor
+public class AllocationRequestService {
+
+    /** Trần công suất 1 nhân sự tại 1 thời điểm (%). */
+    private static final BigDecimal MAX_CAPACITY = new BigDecimal("100");
+
+    /** Trạng thái allocation được tính vào công suất đang dùng. */
+    private static final Set<String> ACTIVE_ALLOCATION = Set.of("confirmed", "active");
+
+    private final AllocationRequestRepository reqRepo;
+    private final ProjectRepository projectRepo;
+    private final TaskRepository taskRepo;
+    private final StaffMemberRepository staffRepo;
+    private final AssignmentRepository assignmentRepo;
+    private final JobPositionRepository jobPositionRepo;
+    private final JobLevelRepository jobLevelRepo;
+    private final SkillsetRepository skillsetRepo;
+    private final CurrentUserService currentUser;
+    private final ConflictService conflictService;
+    private final AuditService auditService;
+
+    @PersistenceContext
+    private EntityManager em;
+
+    // ── PM ──────────────────────────────────────────────────────────────
+
+    @Transactional
+    public AllocationRequestDto create(CreateAllocationRequestReq req) {
+        Project project = projectRepo.findById(req.getProjectId())
+                .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
+        if (project.isDeleted()) {
+            throw new AppException("Dự án đã bị xoá", HttpStatus.NOT_FOUND);
+        }
+        // Chỉ PM sở hữu dự án mới được tạo yêu cầu nguồn lực cho dự án đó.
+        Integer me = currentUser.getStaff().getStaffId();
+        if (project.getOwnerPm() == null || !me.equals(project.getOwnerPm().getStaffId())) {
+            throw new AppException("Bạn không phải PM phụ trách dự án này", HttpStatus.FORBIDDEN);
+        }
+        if (req.getEndDate().isBefore(req.getStartDate())) {
+            throw new AppException("Ngày kết thúc phải >= ngày bắt đầu", HttpStatus.BAD_REQUEST);
+        }
+
+        // Giải resolve các tham chiếu tuỳ chọn 1 lần (dùng chung cho N request con).
+        Task task = req.getTaskId() != null ? taskRepo.findById(req.getTaskId()).orElse(null) : null;
+        if (task != null && task.getProject() != null
+                && !task.getProject().getProjectId().equals(project.getProjectId())) {
+            throw new AppException("Task được chọn không thuộc dự án này", HttpStatus.BAD_REQUEST);
+        }
+        var jobPosition = req.getJobPositionId() != null
+                ? jobPositionRepo.findById(req.getJobPositionId()).orElse(null) : null;
+        var jobLevel = req.getJobLevelId() != null
+                ? jobLevelRepo.findById(req.getJobLevelId()).orElse(null) : null;
+        Set<Skillset> skillPool = new HashSet<>();
+        if (req.getSkillIds() != null) {
+            for (Integer sid : req.getSkillIds()) {
+                skillsetRepo.findById(sid).ifPresent(skillPool::add);
+            }
+        }
+
+        // 1 yêu cầu N người => tách thành N AllocationRequest (mỗi cái 1 người) để
+        // TL gán từng người và PM duyệt từng request. Không cần lưu List/đổi schema.
+        int qty = (req.getQuantity() == null || req.getQuantity() < 1) ? 1 : req.getQuantity();
+        AllocationRequest first = null;
+        for (int i = 0; i < qty; i++) {
+            AllocationRequest ar = AllocationRequest.builder()
+                    .project(project)
+                    .requestedByPm(currentUser.getStaff())
+                    .task(task)
+                    .jobPosition(jobPosition)
+                    .jobLevel(jobLevel)
+                    .requiredSkills(new HashSet<>(skillPool))
+                    .quantity(1)
+                    .effortPercent(req.getEffortPercent())
+                    .startDate(req.getStartDate())
+                    .endDate(req.getEndDate())
+                    .requestNote(req.getRequestNote())
+                    .status("SUBMITTED")
+                    .deleted(false)
+                    .build();
+            AllocationRequest saved = reqRepo.save(ar);
+            audit(saved, "CREATE", null, "SUBMITTED");
+            if (first == null) {
+                first = saved;
+            }
+        }
+        return toDto(first);
+    }
+
+    public List<AllocationRequestDto> listMine() {
+        Integer me = currentUser.getStaff().getStaffId();
+        return reqRepo.findByRequestedByPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)
+                .stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AllocationRequestDto cancel(Long id) {
+        AllocationRequest ar = getActive(id);
+        requireOwnerPm(ar);
+        if (!isOpen(ar.getStatus())) {
+            throw new AppException("Chỉ huỷ được yêu cầu đang mở (chưa phân bổ / chưa huỷ)", HttpStatus.CONFLICT);
+        }
+        String old = ar.getStatus();
+        ar.setStatus("CANCELLED");
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "CANCEL", old, "CANCELLED");
+        return toDto(saved);
+    }
+
+    // ── TL ──────────────────────────────────────────────────────────────
+
+    public List<AllocationRequestDto> listForTl(String status) {
+        List<AllocationRequest> base = (status != null && !status.isBlank()
+                && !"ALL".equalsIgnoreCase(status))
+                ? reqRepo.findByStatusIgnoreCaseAndDeletedFalseOrderByCreatedAtDesc(status)
+                : reqRepo.findByDeletedFalseOrderByCreatedAtDesc();
+        return base.stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    /**
+     * TL GỬI ứng viên cho PM (SCR-48): chọn 1 nhân sự role STAFF trong team →
+     * đặt yêu cầu REVIEWED (chờ PM duyệt). CHƯA sinh allocation — allocation chỉ
+     * sinh khi PM duyệt (approve). Chỉ gửi được khi yêu cầu đang SUBMITTED/PENDING.
+     */
+    @Transactional
+    public AllocationRequestDto confirm(Long id, ConfirmAllocationReq req) {
+        StaffMember tl = currentUser.getStaff();
+        AllocationRequest ar = getActive(id);
+        String st = up(ar.getStatus());
+        if (!st.equals("SUBMITTED") && !st.equals("PENDING")) {
+            throw new AppException(
+                    "Chỉ gửi được ứng viên cho yêu cầu đang chờ xử lý (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+        // Ứng viên phải là nhân sự role STAFF thuộc team TL (loại TL & role khác).
+        boolean valid = staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
+                .anyMatch(s -> s.getStaffId().equals(req.getCandidateStaffId()));
+        if (!valid) {
+            throw new AppException("Ứng viên phải là nhân viên (role STAFF) thuộc team bạn phụ trách",
+                    HttpStatus.FORBIDDEN);
+        }
+        StaffMember candidate = staffRepo.findById(req.getCandidateStaffId())
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
+
+        // Không gửi trùng 1 người cho 2 yêu cầu còn hiệu lực của cùng dự án
+        // (1 yêu cầu N người đã tách thành N dòng nên mỗi dòng phải là 1 người khác nhau).
+        boolean dupInProject = reqRepo
+                .findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(ar.getProject().getProjectId())
+                .stream()
+                .filter(o -> !o.getId().equals(ar.getId()))
+                .filter(o -> o.getRequestedStaff() != null
+                        && o.getRequestedStaff().getStaffId().equals(candidate.getStaffId()))
+                .anyMatch(o -> {
+                    String s = up(o.getStatus());
+                    return s.equals("REVIEWED") || s.equals("ALLOCATED") || s.equals("FULFILLED");
+                });
+        if (dupInProject) {
+            throw new AppException(
+                    candidate.getFullName() + " đã được gửi/phân bổ cho một yêu cầu khác của dự án này. "
+                            + "Hãy chọn nhân sự khác.",
+                    HttpStatus.CONFLICT);
+        }
+
+        // Cảnh báo sớm: nếu ngay tại bước gửi đã vượt trần công suất thì chặn luôn,
+        // để PM không phải duyệt rồi mới thấy lỗi.
+        checkCapacity(candidate, ar);
+
+        String old = ar.getStatus();
+        ar.setRequestedStaff(candidate);
+        ar.setReviewedByTl(tl);
+        ar.setReviewNote(req.getNote());
+        ar.setStatus("REVIEWED"); // TL đã gửi ứng viên, chờ PM duyệt
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "SEND_CANDIDATE", old, "REVIEWED");
+        return toDto(saved);
+    }
+
+    // ── PM duyệt / từ chối ứng viên TL gửi ──────────────────────────────
+
+    /**
+     * PM DUYỆT ứng viên TL đã gửi (REVIEWED → ALLOCATED): kiểm tra trùng phân bổ
+     * và trần công suất, sinh 1 dòng allocation cho ứng viên rồi chạy kiểm tra
+     * over-allocation (GBR-01). Chỉ PM tạo yêu cầu mới được duyệt.
+     */
+    @Transactional
+    public AllocationRequestDto approve(Long id) {
+        AllocationRequest ar = getActive(id);
+        requireOwnerPm(ar);
+        String st = up(ar.getStatus());
+        if (!st.equals("REVIEWED")) {
+            throw new AppException(
+                    "Chỉ duyệt được yêu cầu TL đã gửi ứng viên (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+        StaffMember candidate = ar.getRequestedStaff();
+        if (candidate == null) {
+            throw new AppException("Yêu cầu chưa có ứng viên do TL đề xuất", HttpStatus.CONFLICT);
+        }
+
+        // Chặn phân bổ trùng: cùng nhân sự + cùng dự án + trùng khoảng thời gian.
+        boolean duplicated = activeAllocationsOf(candidate.getStaffId()).stream()
+                .filter(a -> a.getProject() != null
+                        && a.getProject().getProjectId().equals(ar.getProject().getProjectId()))
+                .anyMatch(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()));
+        if (duplicated) {
+            throw new AppException(
+                    candidate.getFullName() + " đã có phân bổ trùng thời gian trong dự án này.",
+                    HttpStatus.CONFLICT);
+        }
+
+        // Chặn vượt trần công suất (>100%) trong khoảng thời gian yêu cầu.
+        checkCapacity(candidate, ar);
+
+        // Sinh 1 dòng allocation (CONFIRMED). Native INSERT vì entity Assignment
+        // không map task_id/allocation_request_id.
+        Long taskId = ar.getTask() != null ? ar.getTask().getTaskId() : null;
+        if (taskId != null) {
+            em.createNativeQuery("INSERT INTO allocation (allocation_request_id, staff_id, project_id, task_id, "
+                    + "effort_percent, start_date, end_date, status, azure_sync_status) "
+                    + "VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
+                    .setParameter(1, ar.getId())
+                    .setParameter(2, candidate.getStaffId())
+                    .setParameter(3, ar.getProject().getProjectId())
+                    .setParameter(4, taskId)
+                    .setParameter(5, ar.getEffortPercent())
+                    .setParameter(6, ar.getStartDate())
+                    .setParameter(7, ar.getEndDate())
+                    .setParameter(8, "CONFIRMED")
+                    .setParameter(9, "NOT_REQUIRED")
+                    .executeUpdate();
+        } else {
+            em.createNativeQuery("INSERT INTO allocation (allocation_request_id, staff_id, project_id, "
+                    + "effort_percent, start_date, end_date, status, azure_sync_status) "
+                    + "VALUES (?1,?2,?3,?4,?5,?6,?7,?8)")
+                    .setParameter(1, ar.getId())
+                    .setParameter(2, candidate.getStaffId())
+                    .setParameter(3, ar.getProject().getProjectId())
+                    .setParameter(4, ar.getEffortPercent())
+                    .setParameter(5, ar.getStartDate())
+                    .setParameter(6, ar.getEndDate())
+                    .setParameter(7, "CONFIRMED")
+                    .setParameter(8, "NOT_REQUIRED")
+                    .executeUpdate();
+        }
+
+        ar.setStatus("ALLOCATED");
+
+        // GBR-01: sau khi sinh allocation, tự kiểm tra over-allocation của ứng viên.
+        // em.flush() để sumAllocationByStaff thấy dòng vừa INSERT.
+        em.flush();
+        conflictService.checkAndCreateConflictCase(candidate.getStaffId());
+
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "APPROVE", "REVIEWED", "ALLOCATED");
+        return toDto(saved);
+    }
+
+    /**
+     * PM TỪ CHỐI ứng viên TL gửi (REVIEWED → SUBMITTED): trả yêu cầu về hàng đợi
+     * để TL chọn người khác, kèm lý do. Không sinh allocation, không thêm trạng
+     * thái mới (giữ nguyên chk_ar_status).
+     */
+    @Transactional
+    public AllocationRequestDto reject(Long id, RejectAllocationReq req) {
+        AllocationRequest ar = getActive(id);
+        requireOwnerPm(ar);
+        String st = up(ar.getStatus());
+        if (!st.equals("REVIEWED")) {
+            throw new AppException(
+                    "Chỉ từ chối được yêu cầu TL đã gửi ứng viên (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+        String reason = (req != null && req.getReason() != null && !req.getReason().isBlank())
+                ? req.getReason().trim()
+                : "PM không chấp nhận ứng viên này";
+        String rejected = ar.getRequestedStaff() != null ? ar.getRequestedStaff().getFullName() : "ứng viên";
+
+        ar.setReviewNote("PM từ chối " + rejected + ": " + reason);
+        ar.setRequestedStaff(null); // trả về hàng đợi, TL chọn lại
+        ar.setStatus("SUBMITTED");
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "REJECT", "REVIEWED", "SUBMITTED");
+        return toDto(saved);
+    }
+
+    @Transactional
+    public AllocationRequestDto raiseConflict(Long id, RaiseConflictReq req) {
+        StaffMember tl = currentUser.getStaff();
+        AllocationRequest ar = getActive(id);
+        String st = up(ar.getStatus());
+        if (!st.equals("SUBMITTED") && !st.equals("PENDING")) {
+            throw new AppException("Yêu cầu đã được xử lý (hiện tại: " + label(st) + ")", HttpStatus.CONFLICT);
+        }
+        ar.setReviewedByTl(tl);
+        ar.setReviewNote(req != null ? req.getNote() : null);
+        ar.setStatus("CONFLICTED");
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "RAISE_CONFLICT", st, "CONFLICTED");
+        return toDto(saved);
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────
+
+    /** Allocation đang tính vào công suất của 1 nhân sự (Confirmed/Active, chưa xoá). */
+    private List<Assignment> activeAllocationsOf(Integer staffId) {
+        return assignmentRepo.findAllByStaffOrderByStartDateDesc(staffId).stream()
+                .filter(a -> a.getStatus() != null && ACTIVE_ALLOCATION.contains(a.getStatus().toLowerCase()))
+                .collect(Collectors.toList());
+    }
+
+    /** 2 khoảng ngày có giao nhau không (bao gồm 2 đầu mút). */
+    private boolean overlaps(LocalDate aStart, LocalDate aEnd, LocalDate bStart, LocalDate bEnd) {
+        if (aStart == null || aEnd == null || bStart == null || bEnd == null) return false;
+        return !aStart.isAfter(bEnd) && !bStart.isAfter(aEnd);
+    }
+
+    /**
+     * Chặn vượt trần công suất: tổng effort của các allocation đang hiệu lực GIAO
+     * thời gian với yêu cầu, cộng effort của yêu cầu, không được vượt 100%.
+     */
+    private void checkCapacity(StaffMember candidate, AllocationRequest ar) {
+        BigDecimal effort = ar.getEffortPercent() != null ? ar.getEffortPercent() : BigDecimal.ZERO;
+        BigDecimal used = activeAllocationsOf(candidate.getStaffId()).stream()
+                .filter(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()))
+                .map(a -> a.getAllocationPercent() != null ? a.getAllocationPercent() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = used.add(effort);
+        if (total.compareTo(MAX_CAPACITY) > 0) {
+            throw new AppException(
+                    candidate.getFullName() + " đã dùng " + strip(used) + "% công suất trong khoảng thời gian này; "
+                            + "cộng thêm " + strip(effort) + "% sẽ thành " + strip(total) + "% (vượt 100%). "
+                            + "Hãy chọn nhân sự khác hoặc giảm effort.",
+                    HttpStatus.CONFLICT);
+        }
+    }
+
+    private String strip(BigDecimal v) {
+        return v == null ? "0" : v.stripTrailingZeros().toPlainString();
+    }
+
+    private void requireOwnerPm(AllocationRequest ar) {
+        Integer me = currentUser.getStaff().getStaffId();
+        if (ar.getRequestedByPm() == null || !me.equals(ar.getRequestedByPm().getStaffId())) {
+            throw new AppException("Chỉ PM tạo yêu cầu mới được thao tác trên yêu cầu này", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    /** Ghi audit: ai làm gì, lúc nào, trạng thái cũ → mới (dùng bảng audit_log sẵn có). */
+    private void audit(AllocationRequest ar, String action, String oldStatus, String newStatus) {
+        try {
+            auditService.log(currentUser.getAccount(), "AllocationRequest", ar.getId(),
+                    action, oldStatus, newStatus);
+        } catch (RuntimeException ignored) {
+            // Ghi log thất bại không được làm hỏng nghiệp vụ chính.
+        }
+    }
+
+    private String up(String s) {
+        return s == null ? "" : s.trim().toUpperCase();
+    }
+
+    /** Nhãn tiếng Việt của trạng thái, dùng trong thông báo lỗi cho TL/PM. */
+    private String label(String status) {
+        return switch (up(status)) {
+            case "PENDING"    -> "Chờ xử lý";
+            case "SUBMITTED"  -> "Đã gửi";
+            case "REVIEWED"   -> "Chờ PM duyệt";
+            case "ALLOCATED"  -> "Đã phân bổ";
+            case "CONFLICTED" -> "Xung đột";
+            case "CANCELLED"  -> "Đã huỷ";
+            case "FULFILLED"  -> "Hoàn tất";
+            default           -> status;
+        };
+    }
+
+    private boolean isOpen(String s) {
+        String u = up(s);
+        return u.equals("SUBMITTED") || u.equals("PENDING") || u.equals("REVIEWED");
+    }
+
+    private AllocationRequest getActive(Long id) {
+        return reqRepo.findById(id).filter(x -> !x.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu nguồn lực", HttpStatus.NOT_FOUND));
+    }
+
+    private AllocationRequestDto toDto(AllocationRequest a) {
+        return AllocationRequestDto.builder()
+                .id(a.getId())
+                .projectId(a.getProject() != null ? a.getProject().getProjectId() : null)
+                .projectName(a.getProject() != null ? a.getProject().getProjectName() : null)
+                .taskId(a.getTask() != null ? a.getTask().getTaskId() : null)
+                .taskTitle(a.getTask() != null ? a.getTask().getTitle() : null)
+                .requestedByName(a.getRequestedByPm() != null ? a.getRequestedByPm().getFullName() : null)
+                .requestedStaffId(a.getRequestedStaff() != null ? a.getRequestedStaff().getStaffId() : null)
+                .requestedStaffName(a.getRequestedStaff() != null ? a.getRequestedStaff().getFullName() : null)
+                .reviewedByTlName(a.getReviewedByTl() != null ? a.getReviewedByTl().getFullName() : null)
+                .jobPositionName(a.getJobPosition() != null ? a.getJobPosition().getName() : null)
+                .jobLevelName(a.getJobLevel() != null ? a.getJobLevel().getName() : null)
+                .requiredSkillNames(a.getRequiredSkills() != null
+                        ? a.getRequiredSkills().stream().map(Skillset::getName).collect(Collectors.toList())
+                        : List.of())
+                .quantity(a.getQuantity())
+                .effortPercent(a.getEffortPercent())
+                .startDate(a.getStartDate())
+                .endDate(a.getEndDate())
+                .status(a.getStatus())
+                .requestNote(a.getRequestNote())
+                .reviewNote(a.getReviewNote())
+                .conflictId(a.getConflictId())
+                .createdAt(a.getCreatedAt())
+                .build();
+    }
+}
