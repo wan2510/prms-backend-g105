@@ -3,6 +3,8 @@ package com.g105.prms_backend.repository;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.g105.prms_backend.model.entity.AllocationRequest;
 
@@ -24,4 +26,22 @@ public interface AllocationRequestRepository extends JpaRepository<AllocationReq
 
     /** Đếm yêu cầu theo trạng thái — phục vụ badge/dashboard (SCR-23). */
     long countByStatusIgnoreCaseAndDeletedFalse(String status);
+
+    /**
+     * Các yêu cầu đang "giữ chỗ" 1 nhân sự (TL đã gửi, PM chưa duyệt). Dùng để
+     * hiển thị tải sắp tới của ứng viên bên cạnh phần đã phân bổ chính thức.
+     */
+    List<AllocationRequest> findByRequestedStaff_StaffIdAndDeletedFalse(Integer staffId);
+
+    /**
+     * Hộp thư của 1 TL (SCR-48): chỉ những yêu cầu PM đã chỉ định cho TL này,
+     * CỘNG các yêu cầu chưa chỉ định TL (dữ liệu cũ / PM để trống) để không mất việc.
+     * status = null → lấy mọi trạng thái.
+     */
+    @Query("SELECT a FROM AllocationRequest a WHERE a.deleted = false "
+            + "AND (a.reviewedByTl IS NULL OR a.reviewedByTl.staffId = :tlStaffId) "
+            + "AND (:status IS NULL OR UPPER(a.status) = UPPER(:status)) "
+            + "ORDER BY a.createdAt DESC")
+    List<AllocationRequest> findForTl(@Param("tlStaffId") Integer tlStaffId,
+                                      @Param("status") String status);
 }

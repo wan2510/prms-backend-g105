@@ -16,6 +16,10 @@ public interface TaskWorkflowRepository extends JpaRepository<Task, Long> {
     /** Task được giao cho một Staff — "Timesheet của tôi". */
     List<Task> findByAssignedStaff_StaffIdAndDeletedFalseOrderByCreatedAtDesc(Integer staffId);
 
-    /** Task của các nhân sự thuộc team do một Team Lead phụ trách — "Duyệt Timesheet". */
-    List<Task> findByAssignedStaff_Team_TeamLead_StaffIdAndDeletedFalseOrderByCreatedAtDesc(Integer teamLeadStaffId);
+    /**
+     * Task thuộc các dự án do một PM sở hữu — "Duyệt task nộp về".
+     * PM (không phải TL) là người duyệt task vì PM ra đề bài và hiểu task rõ nhất;
+     * TL chỉ đề xuất nhân sự lên cho PM duyệt (BF Allocation).
+     */
+    List<Task> findByProject_OwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(Integer pmStaffId);
 }

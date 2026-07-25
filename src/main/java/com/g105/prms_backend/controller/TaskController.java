@@ -1,14 +1,12 @@
 package com.g105.prms_backend.controller;
 
 import java.util.List;
-import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -59,10 +57,9 @@ public class TaskController {
         return svc.update(id, req);
     }
 
-    @PatchMapping("/{id}/status")
-    public TaskDto updateStatus(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        return svc.updateStatus(id, body.get("status"));
-    }
+    // FT-28: KHÔNG có endpoint đổi trạng thái thủ công. Trạng thái task hoàn toàn
+    // tự động: Staff nhận -> RECEIVED, Staff nộp -> SUBMITTED, PM duyệt -> FULFILLED,
+    // PM từ chối -> REQUESTING (xem TaskWorkflowController /api/pm/tasks/{id}/review).
 
     @PostMapping("/{id}/sync")
     public TaskDto sync(@PathVariable Long id) {

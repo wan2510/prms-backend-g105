@@ -8,7 +8,7 @@ import lombok.Data;
 
 /**
  * Task hiển thị trên màn Timesheet (workflow xác nhận hoàn thành).
- * Dùng chung cho Staff ("Timesheet của tôi") và TL ("Duyệt Timesheet").
+ * Dùng chung cho Staff ("Timesheet của tôi") và PM ("Duyệt task nộp về").
  */
 @Data
 @Builder
@@ -26,7 +26,7 @@ public class MyTaskDto {
     private String priority;
     private Integer assignedStaffId;
     private String assignedStaffName;
-    /** Lý do TL từ chối (khi status = REQUESTING) — hiển thị lại cho Staff. */
+    /** Lý do PM từ chối (khi status = REQUESTING) — hiển thị lại cho Staff. */
     private String reviewNote;
     private OffsetDateTime createdAt;
 }

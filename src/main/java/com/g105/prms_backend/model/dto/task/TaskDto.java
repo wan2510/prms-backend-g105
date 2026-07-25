@@ -20,6 +20,8 @@ public class TaskDto {
     private String milestoneName;
     private Long scopeId;
     private String scopeDescription;
+    /** Lý do PM từ chối (khi status = REQUESTING) — PM xem lại ở màn Task Management. */
+    private String reviewNote;
     private Long azureWorkItemId;
     private String azureSyncStatus;
     private OffsetDateTime createdAt;

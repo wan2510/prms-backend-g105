@@ -124,7 +124,8 @@ public class TaskService {
 
         if (req.getTitle() != null) task.setTitle(req.getTitle());
         if (req.getDescription() != null) task.setDescription(req.getDescription());
-        if (req.getStatus() != null) task.setStatus(normalizeStatus(req.getStatus()));
+        // FT-28: KHÔNG cho PM sửa status bằng tay — trạng thái task hoàn toàn tự động
+        // theo luồng nhận / nộp / duyệt (TaskWorkflowService) và inbound sync Azure.
         // SCR-30: chỉ đổi assignee khi field CÓ MẶT trong request; null tường minh = unassign.
         if (req.isAssignedStaffIdPresent()) task.setAssignedStaff(resolveStaff(req.getAssignedStaffId(), task.getProject()));
         if (req.isMilestoneIdPresent()) task.setMilestone(resolveMilestone(req.getMilestoneId(), task.getProject()));
@@ -136,14 +137,18 @@ public class TaskService {
         return toDto(taskRepo.save(task));
     }
 
-    @Transactional
-    public TaskDto updateStatus(Long id, String status) {
-        Task task = requireOwnedTask(id);
-        task.setStatus(normalizeStatus(status));
-        if (task.getAzureWorkItemId() != null) {
-            pushToAzureSafe(task, false);
-        }
-        return toDto(taskRepo.save(task));
+    /**
+     * UC-30 step 5 — đẩy thay đổi trạng thái do LUỒNG NGHIỆP VỤ sinh ra (Staff nhận /
+     * Staff nộp / PM duyệt - từ chối) sang Azure DevOps.
+     *
+     * Không kiểm tra "PM sở hữu" vì caller (TaskWorkflowService) đã tự kiểm tra quyền
+     * của người thao tác. Chỉ CẬP NHẬT work item đã liên kết, không tạo mới, để luồng
+     * của Staff không tự sinh work item ngoài ý muốn của PM.
+     * GBR-08: mọi lỗi sync được nuốt bên trong pushToAzureSafe -> không chặn nghiệp vụ.
+     */
+    public void syncStatusToAzure(Task task) {
+        if (task == null || task.getAzureWorkItemId() == null) return;
+        pushToAzureSafe(task, /* create */ false);
     }
 
     @Transactional
@@ -342,6 +347,7 @@ public class TaskService {
                 .milestoneName(t.getMilestone() != null ? t.getMilestone().getName() : null)
                 .scopeId(t.getScope() != null ? t.getScope().getScopeId() : null)
                 .scopeDescription(t.getScope() != null ? t.getScope().getDescription() : null)
+                .reviewNote(t.getReviewNote())
                 .azureWorkItemId(t.getAzureWorkItemId())
                 .azureSyncStatus(t.getAzureSyncStatus())
                 .createdAt(t.getCreatedAt())

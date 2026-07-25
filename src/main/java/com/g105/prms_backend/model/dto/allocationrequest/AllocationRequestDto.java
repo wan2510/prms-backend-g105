@@ -15,12 +15,26 @@ public class AllocationRequestDto {
     private Long id;
     private Long projectId;
     private String projectName;
+
+    /** Timeline dự án — để TL/PM đối chiếu khoảng thời gian yêu cầu có lệch không. */
+    private LocalDate projectStartDate;
+    private LocalDate projectEndDate;
+
     private Long taskId;
     private String taskTitle;
+
+    /** Timeline task (nếu yêu cầu gắn với 1 task cụ thể). */
+    private LocalDate taskStartDate;
+    private LocalDate taskDueDate;
+
     private String requestedByName;
     private Integer requestedStaffId;
     private String requestedStaffName;
+
+    /** TL phụ trách yêu cầu (PM chỉ định lúc tạo, hoặc TL đã xử lý). */
+    private Integer assignedTlStaffId;
     private String reviewedByTlName;
+
     private String jobPositionName;
     private String jobLevelName;
     private List<String> requiredSkillNames;

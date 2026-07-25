@@ -19,10 +19,10 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Màn Timesheet (task-based):
- *   Staff  — xem task được giao & xác nhận hoàn thành.
- *   TL     — xem request của team & duyệt/từ chối.
- * Phân quyền: service luôn kiểm tra quyền sở hữu (Staff = task của mình; TL =
- * task của team mình phụ trách). Route /api/tl/** thêm ràng buộc role TEAM_LEAD.
+ *   Staff  — xem task được giao, nhận task & NỘP task đã làm xong.
+ *   PM     — xem task Staff nộp về & duyệt / từ chối (kèm lý do).
+ * Phân quyền: service luôn kiểm tra quyền sở hữu (Staff = task của mình; PM =
+ * task thuộc dự án mình sở hữu). Route /api/pm/** thêm ràng buộc role PROJECT_MANAGER.
  * Route /api/staff/** giữ isAuthenticated() vì TL/PM cũng là nhân sự và cũng có
  * task của riêng mình — dữ liệu đã tự giới hạn theo người đăng nhập.
  */
@@ -58,18 +58,18 @@ public class TaskWorkflowController {
         return svc.listByStaff(staffId);
     }
 
-    // ── Team Lead ──
-    // Ma trận phân quyền: 2 route /api/tl/** dưới đây trước chỉ yêu cầu
-    // isAuthenticated() nên STAFF/HR vẫn gọi được (service chặn nên không lộ dữ
-    // liệu, nhưng endpoint vẫn "hở"). Siết về đúng TEAM_LEAD để phòng vệ 2 lớp.
-    @GetMapping("/api/tl/timesheet-tasks")
-    @PreAuthorize("hasRole('TEAM_LEAD')")
-    public List<MyTaskDto> teamTasks(@RequestParam(required = false) String status) {
-        return svc.listTeamForReview(status);
+    // ── Project Manager (duyệt task Staff nộp về) ──
+    // Trước đây 2 route này nằm ở /api/tl/** do TL duyệt. Đã chuyển sang PM: PM là
+    // người ra đề bài nên hiểu task rõ nhất; TL chỉ đề xuất nhân sự lên cho PM duyệt.
+    // Service vẫn kiểm tra PM sở hữu dự án -> phòng vệ 2 lớp cùng @PreAuthorize.
+    @GetMapping("/api/pm/timesheet-tasks")
+    @PreAuthorize("hasRole('PROJECT_MANAGER')")
+    public List<MyTaskDto> tasksForReview(@RequestParam(required = false) String status) {
+        return svc.listForReview(status);
     }
 
-    @PostMapping("/api/tl/tasks/{id}/review")
-    @PreAuthorize("hasRole('TEAM_LEAD')")
+    @PostMapping("/api/pm/tasks/{id}/review")
+    @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public MyTaskDto review(@PathVariable Long id, @Valid @RequestBody ReviewTaskRequest req) {
         return svc.review(id, req);
     }

@@ -20,12 +20,19 @@ import lombok.RequiredArgsConstructor;
 /**
  * Workflow xác nhận hoàn thành Task qua màn Timesheet (task-based, dùng chung
  * entity Task + chk_task_status):
- *   PM giao task -> PENDING
- *   Staff xác nhận đã xong  -> SUBMITTED   (chờ TL duyệt)
- *   TL duyệt                -> FULFILLED   (mark as done)
- *   TL từ chối              -> REQUESTING  (+ lý do; Staff phải gửi lại)
- * Bảo mật enforced ở service: Staff chỉ thao tác task của mình; TL chỉ duyệt
- * task của nhân sự trong team mình phụ trách.
+ *   PM giao task            -> PENDING
+ *   Staff nhận task         -> RECEIVED
+ *   Staff NỘP task đã xong  -> SUBMITTED   (chờ PM duyệt)
+ *   PM duyệt                -> FULFILLED   (mark as done)
+ *   PM từ chối              -> REQUESTING  (+ lý do; Staff sửa rồi NỘP LẠI)
+ *
+ * Người duyệt là PM chứ không phải TL: PM là người ra đề bài nên hiểu task rõ nhất,
+ * còn TL chỉ đề xuất nhân sự lên cho PM duyệt (luồng Allocation).
+ * Bảo mật enforced ở service: Staff chỉ thao tác task của mình; PM chỉ duyệt task
+ * thuộc dự án mình sở hữu.
+ *
+ * UC-30 step 5 + GBR-08: mỗi lần trạng thái đổi, đẩy sang Azure DevOps qua
+ * TaskService.syncStatusToAzure — lỗi sync chỉ ghi FAILED, không chặn nghiệp vụ.
  */
 @Service
 @RequiredArgsConstructor
@@ -33,6 +40,7 @@ public class TaskWorkflowService {
 
     private final TaskWorkflowRepository taskRepo;
     private final CurrentUserService currentUser;
+    private final TaskService taskService; // UC-30: đẩy trạng thái sang Azure DevOps
 
     /** Trạng thái Staff được phép bấm "xác nhận hoàn thành" từ đó. */
     private static final Set<String> CONFIRMABLE = Set.of("PENDING", "RECEIVED", "REQUESTING");
@@ -68,9 +76,15 @@ public class TaskWorkflowService {
                     HttpStatus.CONFLICT);
         }
         t.setStatus("RECEIVED");
+        taskService.syncStatusToAzure(t); // UC-30 step 5
         return toDto(taskRepo.save(t));
     }
 
+    /**
+     * Staff NỘP task đã làm xong -> SUBMITTED (chờ PM duyệt).
+     * Đây cũng là cơ chế NỘP LẠI sau khi bị PM từ chối: task lúc đó ở REQUESTING,
+     * vẫn nằm trong CONFIRMABLE nên Staff sửa xong bấm nộp lại là được.
+     */
     @Transactional
     public MyTaskDto confirmDone(Long taskId) {
         StaffMember me = currentUser.getStaff();
@@ -79,35 +93,42 @@ public class TaskWorkflowService {
             throw new AppException("Task này không được giao cho bạn", HttpStatus.FORBIDDEN);
         }
         if (!CONFIRMABLE.contains(up(t.getStatus()))) {
-            throw new AppException("Không thể xác nhận: task đang ở trạng thái " + t.getStatus(),
+            throw new AppException("Không thể nộp: task đang ở trạng thái " + t.getStatus(),
                     HttpStatus.CONFLICT);
         }
         t.setStatus("SUBMITTED");
         t.setReviewNote(null);
+        taskService.syncStatusToAzure(t); // UC-30 step 5
         return toDto(taskRepo.save(t));
     }
 
-    // ── Team Lead ───────────────────────────────────────────────────────
+    // ── Project Manager (người duyệt task nộp về) ───────────────────────
 
-    public List<MyTaskDto> listTeamForReview(String status) {
+    /** Task thuộc các dự án PM đang sở hữu, lọc theo trạng thái nếu có. */
+    public List<MyTaskDto> listForReview(String status) {
         Integer me = currentUser.getStaff().getStaffId();
-        return taskRepo.findByAssignedStaff_Team_TeamLead_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)
+        return taskRepo.findByProject_OwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)
                 .stream()
                 .filter(t -> status == null || status.isBlank() || status.equalsIgnoreCase(t.getStatus()))
                 .map(this::toDto).collect(Collectors.toList());
     }
 
+    /**
+     * PM duyệt / từ chối task Staff đã nộp.
+     * APPROVE -> FULFILLED (hoàn thành). REJECT -> REQUESTING + lý do bắt buộc,
+     * Staff thấy lý do ở màn Timesheet của tôi và nộp lại qua confirmDone.
+     */
     @Transactional
     public MyTaskDto review(Long taskId, ReviewTaskRequest req) {
-        StaffMember tl = currentUser.getStaff();
+        StaffMember pm = currentUser.getStaff();
         Task t = getActive(taskId);
-        var team = t.getAssignedStaff() != null ? t.getAssignedStaff().getTeam() : null;
-        if (team == null || team.getTeamLead() == null
-                || !tl.getStaffId().equals(team.getTeamLead().getStaffId())) {
-            throw new AppException("Bạn không phải Team Lead của nhân sự thực hiện task này", HttpStatus.FORBIDDEN);
+        var project = t.getProject();
+        if (project == null || project.getOwnerPm() == null
+                || !pm.getStaffId().equals(project.getOwnerPm().getStaffId())) {
+            throw new AppException("Bạn không phải PM của dự án chứa task này", HttpStatus.FORBIDDEN);
         }
         if (!"SUBMITTED".equalsIgnoreCase(t.getStatus())) {
-            throw new AppException("Task chưa được Staff gửi xác nhận (hoặc đã xử lý)", HttpStatus.CONFLICT);
+            throw new AppException("Task chưa được Staff nộp (hoặc đã xử lý)", HttpStatus.CONFLICT);
         }
         String action = req.getDecision() == null ? "" : req.getDecision().trim().toUpperCase();
         if ("APPROVE".equals(action)) {
@@ -117,11 +138,12 @@ public class TaskWorkflowService {
             if (req.getReason() == null || req.getReason().isBlank()) {
                 throw new AppException("Cần nhập lý do khi từ chối", HttpStatus.BAD_REQUEST);
             }
-            t.setStatus("REQUESTING"); // Staff phải gửi lại
+            t.setStatus("REQUESTING"); // Staff sửa rồi nộp lại
             t.setReviewNote(req.getReason());
         } else {
             throw new AppException("decision không hợp lệ (APPROVE/REJECT)", HttpStatus.BAD_REQUEST);
         }
+        taskService.syncStatusToAzure(t); // UC-30 step 5
         return toDto(taskRepo.save(t));
     }
 

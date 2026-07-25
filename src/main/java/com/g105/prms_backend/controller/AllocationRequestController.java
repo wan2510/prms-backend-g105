@@ -11,10 +11,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.g105.prms_backend.model.dto.allocationrequest.AllocationRequestDto;
+import com.g105.prms_backend.model.dto.allocationrequest.CandidateWorkloadDto;
 import com.g105.prms_backend.model.dto.allocationrequest.ConfirmAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.CreateAllocationRequestReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
+import com.g105.prms_backend.model.dto.allocationrequest.TeamLeadOptionDto;
 import com.g105.prms_backend.service.AllocationRequestService;
 
 import jakarta.validation.Valid;
@@ -22,8 +24,9 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * SCR-47/48/49 — Allocation Request.
- *   PM: tạo yêu cầu nguồn lực (SCR-49), xem danh sách của mình (SCR-47), duyệt/từ chối ứng viên, huỷ.
- *   TL: xem yêu cầu đang mở, đề xuất ứng viên + confirm (SCR-48) hoặc raise conflict.
+ *   PM: tạo yêu cầu nguồn lực (SCR-49, có thể nhiều vị trí + chỉ định TL phụ trách),
+ *       xem danh sách của mình (SCR-47), huỷ, duyệt / từ chối ứng viên TL gửi.
+ *   TL: xem yêu cầu được giao, xem tải nhân sự, gửi ứng viên (SCR-48) hoặc báo xung đột.
  */
 @RestController
 @RequiredArgsConstructor
@@ -44,6 +47,13 @@ public class AllocationRequestController {
         return svc.listMine();
     }
 
+    /** Danh sách TL để PM chọn "TL phụ trách" trong form tạo yêu cầu. */
+    @GetMapping("/api/pm/allocation-requests/team-leads")
+    @PreAuthorize("hasRole('PROJECT_MANAGER')")
+    public List<TeamLeadOptionDto> teamLeadOptions() {
+        return svc.teamLeadOptions();
+    }
+
     @PostMapping("/api/pm/allocation-requests/{id}/cancel")
     @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public AllocationRequestDto cancel(@PathVariable Long id) {
@@ -57,7 +67,7 @@ public class AllocationRequestController {
         return svc.approve(id);
     }
 
-    /** PM từ chối ứng viên TL đã gửi (REVIEWED → SUBMITTED, TL chọn lại). */
+    /** PM từ chối ứng viên, trả yêu cầu về hàng đợi cho TL (REVIEWED → SUBMITTED). */
     @PostMapping("/api/pm/allocation-requests/{id}/reject")
     @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public AllocationRequestDto reject(@PathVariable Long id,
@@ -65,11 +75,25 @@ public class AllocationRequestController {
         return svc.reject(id, req);
     }
 
+    /** Tải công việc của ứng viên TL đã gửi — PM xem trước khi duyệt. */
+    @GetMapping("/api/pm/allocation-requests/{id}/candidates")
+    @PreAuthorize("hasRole('PROJECT_MANAGER')")
+    public List<CandidateWorkloadDto> candidateWorkloadForPm(@PathVariable Long id) {
+        return svc.candidateWorkloadForPm(id);
+    }
+
     // ── TL ──
     @GetMapping("/api/tl/allocation-requests")
     @PreAuthorize("hasRole('TEAM_LEAD')")
     public List<AllocationRequestDto> listForTl(@RequestParam(required = false) String status) {
         return svc.listForTl(status);
+    }
+
+    /** Ứng viên trong team kèm % đã bận / còn trống trong đúng khoảng thời gian yêu cầu. */
+    @GetMapping("/api/tl/allocation-requests/{id}/candidates")
+    @PreAuthorize("hasRole('TEAM_LEAD')")
+    public List<CandidateWorkloadDto> candidatesForTl(@PathVariable Long id) {
+        return svc.candidatesForTl(id);
     }
 
     @PostMapping("/api/tl/allocation-requests/{id}/confirm")
