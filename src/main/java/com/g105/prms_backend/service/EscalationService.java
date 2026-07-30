@@ -107,6 +107,46 @@ public class EscalationService {
         return toDto(saved);
     }
 
+    /**
+     * RM sửa lại phân tích / phương án đề xuất khi Director CHƯA quyết. Sau khi có
+     * quyết định thì khoá hẳn — GBR-05 đã cấm sửa quyết định, nên cũng không được
+     * sửa ngầm cái mà Director đã dựa vào để quyết.
+     */
+    @Transactional
+    public EscalationDto update(Long id, CreateEscalationRequest req) {
+        var e = escalationRepo.findById(id)
+            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+
+        if (e.getDirectorDecision() != null) {
+            throw new AppException(
+                "Director đã ra quyết định — không sửa được nội dung escalation nữa (GBR-05)",
+                HttpStatus.CONFLICT);
+        }
+        StaffMember me = currentStaff();
+        if (e.getCreatedByRm() == null
+                || !e.getCreatedByRm().getStaffId().equals(me.getStaffId())) {
+            throw new AppException("Bạn chỉ sửa được escalation do chính mình gửi",
+                HttpStatus.FORBIDDEN);
+        }
+        // Dùng lại CreateEscalationRequest nên body vẫn mang conflictCaseId. Đổi
+        // conflict thì phải tạo escalation mới — báo lỗi rõ thay vì bỏ qua âm thầm.
+        if (req.getConflictCaseId() != null
+                && !req.getConflictCaseId().equals(e.getConflictCase().getConflictCaseId())) {
+            throw new AppException(
+                "Không đổi được conflict của escalation đã gửi — hãy tạo escalation mới.",
+                HttpStatus.BAD_REQUEST);
+        }
+
+        e.setRecommendedOption(req.getRecommendedOption());
+        e.setFinalAnalysis(req.getFinalAnalysis());
+        e.setUpdatedAt(OffsetDateTime.now());
+        var saved = escalationRepo.save(e);
+
+        audit("UPDATE", saved, null,
+            "{\"recommendedOption\":\"" + req.getRecommendedOption().replace("\"", "'") + "\"}");
+        return toDto(saved);
+    }
+
     public List<EscalationDto> list(String status) {
         List<EscalationCase> cases = (status != null && !status.isBlank())
             ? escalationRepo.findByStatusOrderByCreatedAtDesc(status)

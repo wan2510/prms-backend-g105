@@ -24,8 +24,12 @@ public interface HiringRequestRepository extends JpaRepository<HiringRequest, Lo
             @org.springframework.data.repository.query.Param("rmStaffId") Integer rmStaffId,
             @org.springframework.data.repository.query.Param("jobPositionId") Integer jobPositionId);
 
-    /** HR dashboard: approved/in-progress requests awaiting HR recruitment action. */
+    /**
+     * HR dashboard: số yêu cầu đã được Director duyệt và đang chờ HR xử lý.
+     * Chỉ đếm 'APPROVED' — 'INPROGRESS' đã bị bỏ vì không nằm trong CHECK
+     * constraint chk_hrq_status nên không bao giờ tồn tại trong DB.
+     */
     @org.springframework.data.jpa.repository.Query(
-            "SELECT COUNT(h) FROM HiringRequest h WHERE UPPER(h.status) IN ('APPROVED','INPROGRESS')")
+            "SELECT COUNT(h) FROM HiringRequest h WHERE UPPER(h.status) = 'APPROVED'")
     long countAwaitingHrAction();
 }

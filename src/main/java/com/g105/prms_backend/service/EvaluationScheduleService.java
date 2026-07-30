@@ -43,6 +43,13 @@ public class EvaluationScheduleService {
     private final CurrentUserService currentUser;
     private final AuditService audit;
 
+    /**
+     * Số lần Staff được phép từ chối lịch đánh giá cho CÙNG một yêu cầu kỹ năng.
+     * Chạm ngưỡng thì yêu cầu tự chuyển CANCELLED — không để TL và Staff đẩy qua
+     * đẩy lại vô hạn (trước đây mỗi lần DECLINE đều trả yêu cầu về PENDING).
+     */
+    private static final int MAX_DECLINES_PER_REQUEST = 5;
+
     private EvaluationScheduleDto toDto(EvaluationSchedule s) {
         return EvaluationScheduleDto.builder()
                 .id(s.getScheduleId())
@@ -105,6 +112,11 @@ public class EvaluationScheduleService {
             if (!Objects.equals(linked.getStaff().getStaffId(), staff.getStaffId())) {
                 throw new AppException("Yêu cầu kỹ năng không thuộc về nhân viên được chọn",
                         HttpStatus.BAD_REQUEST);
+            }
+            if (HrStatus.is(linked.getStatus(), HrStatus.SKILL_REQ_CANCELLED)) {
+                throw new AppException("Yêu cầu này đã bị huỷ (nhân viên từ chối lịch quá "
+                        + MAX_DECLINES_PER_REQUEST + " lần). Nhân viên cần gửi yêu cầu mới.",
+                        HttpStatus.CONFLICT);
             }
             if (!HrStatus.is(linked.getStatus(), HrStatus.SKILL_REQ_PENDING)) {
                 throw new AppException("Chỉ lập lịch được cho yêu cầu đang chờ (PENDING)",
@@ -170,9 +182,22 @@ public class EvaluationScheduleService {
 
         if (!accept && s.getSkillRequest() != null
                 && HrStatus.is(s.getSkillRequest().getStatus(), HrStatus.SKILL_REQ_SCHEDULED)) {
-            s.getSkillRequest().setStatus(HrStatus.SKILL_REQ_PENDING);
-            s.getSkillRequest().setUpdatedAt(OffsetDateTime.now());
-            requestRepo.save(s.getSkillRequest());
+            SkillUpdateRequest linked = s.getSkillRequest();
+            // Đếm SAU khi đã lưu lịch vừa DECLINED ở trên nên lần từ chối này được tính.
+            long declines = scheduleRepo.countDeclinedForSkillRequest(linked.getSkillRequestId());
+
+            if (declines >= MAX_DECLINES_PER_REQUEST) {
+                // Quá ngưỡng: đóng hẳn yêu cầu thay vì trả về hàng đợi cho TL lập lịch lại.
+                linked.setStatus(HrStatus.SKILL_REQ_CANCELLED);
+                audit.log(currentUser.getAccount(), "SkillUpdateRequest",
+                        linked.getSkillRequestId(), "AUTO_CANCEL",
+                        "{\"declines\":" + declines + "}",
+                        "{\"status\":\"" + HrStatus.SKILL_REQ_CANCELLED + "\"}");
+            } else {
+                linked.setStatus(HrStatus.SKILL_REQ_PENDING);
+            }
+            linked.setUpdatedAt(OffsetDateTime.now());
+            requestRepo.save(linked);
         }
 
         audit.log(currentUser.getAccount(), "EvaluationSchedule", id, "RESPOND",

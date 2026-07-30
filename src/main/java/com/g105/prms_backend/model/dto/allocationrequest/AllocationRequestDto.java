@@ -35,8 +35,12 @@ public class AllocationRequestDto {
     private Integer assignedTlStaffId;
     private String reviewedByTlName;
 
+    /** Id kèm theo tên: PM cần id để đổ ngược vào form Sửa yêu cầu. */
+    private Integer jobPositionId;
     private String jobPositionName;
+    private Integer jobLevelId;
     private String jobLevelName;
+    private List<Integer> requiredSkillIds;
     private List<String> requiredSkillNames;
     private Integer quantity;
     private BigDecimal effortPercent;

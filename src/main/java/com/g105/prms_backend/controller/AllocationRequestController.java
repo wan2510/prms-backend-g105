@@ -6,6 +6,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,6 +18,7 @@ import com.g105.prms_backend.model.dto.allocationrequest.CreateAllocationRequest
 import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.TeamLeadOptionDto;
+import com.g105.prms_backend.model.dto.allocationrequest.UpdateAllocationRequestReq;
 import com.g105.prms_backend.service.AllocationRequestService;
 
 import jakarta.validation.Valid;
@@ -52,6 +54,14 @@ public class AllocationRequestController {
     @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public List<TeamLeadOptionDto> teamLeadOptions() {
         return svc.teamLeadOptions();
+    }
+
+    /** PM sửa lại yêu cầu của mình khi TL chưa gửi ứng viên (SUBMITTED/PENDING). */
+    @PutMapping("/api/pm/allocation-requests/{id}")
+    @PreAuthorize("hasRole('PROJECT_MANAGER')")
+    public AllocationRequestDto update(@PathVariable Long id,
+                                       @Valid @RequestBody UpdateAllocationRequestReq req) {
+        return svc.update(id, req);
     }
 
     @PostMapping("/api/pm/allocation-requests/{id}/cancel")
@@ -100,6 +110,14 @@ public class AllocationRequestController {
     @PreAuthorize("hasRole('TEAM_LEAD')")
     public AllocationRequestDto confirm(@PathVariable Long id, @Valid @RequestBody ConfirmAllocationReq req) {
         return svc.confirm(id, req);
+    }
+
+    /** TL đổi lại ứng viên đã gửi, khi PM chưa duyệt (REVIEWED). */
+    @PutMapping("/api/tl/allocation-requests/{id}/candidate")
+    @PreAuthorize("hasRole('TEAM_LEAD')")
+    public AllocationRequestDto changeCandidate(@PathVariable Long id,
+                                                @Valid @RequestBody ConfirmAllocationReq req) {
+        return svc.changeCandidate(id, req);
     }
 
     @PostMapping("/api/tl/allocation-requests/{id}/raise-conflict")

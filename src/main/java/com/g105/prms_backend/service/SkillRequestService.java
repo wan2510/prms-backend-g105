@@ -108,6 +108,91 @@ public class SkillRequestService {
         return toDto(saved);
     }
 
+    /**
+     * Staff sửa lại yêu cầu của CHÍNH MÌNH khi còn PENDING (chưa ai lên lịch đánh
+     * giá, chưa ai quyết định). Sau khi TL đã lập lịch (TESTING) hoặc HR đã quyết
+     * (PASSED/NOT_PASSED) thì khoá — sửa lúc đó sẽ làm sai lệch cái đã được đánh giá.
+     */
+    @Transactional
+    public SkillRequestDto update(Long id, CreateSkillRequestRequest req) {
+        StaffMember me = currentUser.getStaff();
+        SkillUpdateRequest r = getActive(id);
+
+        requireOwner(r, me, "sửa");
+        if (!HrStatus.is(r.getStatus(), HrStatus.SKILL_REQ_PENDING)) {
+            throw new AppException(
+                    "Chỉ sửa được yêu cầu đang chờ lên lịch đánh giá (PENDING)",
+                    HttpStatus.CONFLICT);
+        }
+
+        Skillset skill = skillsetRepo.findById(req.getSkillsetId())
+                .orElseThrow(() -> new AppException("Không tìm thấy kỹ năng", HttpStatus.NOT_FOUND));
+        if (!skill.isActive()) {
+            throw new AppException("Kỹ năng này không còn hoạt động trong từ điển",
+                    HttpStatus.BAD_REQUEST);
+        }
+        if (req.getRequestedLevelId() == null) {
+            throw new AppException("Level mong muốn là bắt buộc", HttpStatus.BAD_REQUEST);
+        }
+        JobLevel requestedLevel = jobLevelRepo.findById(req.getRequestedLevelId())
+                .filter(JobLevel::isActive)
+                .orElseThrow(() -> new AppException("Level mong muốn không tồn tại hoặc không còn hoạt động",
+                        HttpStatus.BAD_REQUEST));
+
+        // Đổi sang kỹ năng khác thì phải giữ nguyên rule "1 yêu cầu mở / 1 kỹ năng"
+        // của create(); đổi về chính kỹ năng cũ thì không tính là trùng.
+        if (!skill.getSkillsetId().equals(r.getSkillset().getSkillsetId())
+                && requestRepo.existsOpenForStaffAndSkill(me.getStaffId(), skill.getSkillsetId())) {
+            throw new AppException("You already have a pending request for this skill.",
+                    HttpStatus.CONFLICT);
+        }
+
+        r.setSkillset(skill);
+        r.setRequestedLevel(requestedLevel);
+        r.setJustification(req.getJustification());
+        r.setEvidence(req.getEvidence());
+        r.setUpdatedAt(OffsetDateTime.now());
+        requestRepo.save(r);
+
+        audit.log(currentUser.getAccount(), "SkillUpdateRequest", id, "UPDATE", null,
+                "{\"skillsetId\":" + skill.getSkillsetId() + "}");
+        return toDto(r);
+    }
+
+    /**
+     * Staff tự huỷ yêu cầu của mình khi còn PENDING. Dùng trạng thái CANCELLED vốn
+     * đã có sẵn trong DB CHECK chk_sur_status (trước đây chưa nơi nào dùng tới),
+     * nên không cần đổi schema.
+     */
+    @Transactional
+    public SkillRequestDto cancel(Long id) {
+        StaffMember me = currentUser.getStaff();
+        SkillUpdateRequest r = getActive(id);
+
+        requireOwner(r, me, "huỷ");
+        if (!HrStatus.is(r.getStatus(), HrStatus.SKILL_REQ_PENDING)) {
+            throw new AppException(
+                    "Chỉ huỷ được yêu cầu đang chờ lên lịch đánh giá (PENDING)",
+                    HttpStatus.CONFLICT);
+        }
+
+        String old = r.getStatus();
+        r.setStatus(HrStatus.SKILL_REQ_CANCELLED);
+        r.setUpdatedAt(OffsetDateTime.now());
+        requestRepo.save(r);
+
+        audit.log(currentUser.getAccount(), "SkillUpdateRequest", id, "CANCEL", old,
+                HrStatus.SKILL_REQ_CANCELLED);
+        return toDto(r);
+    }
+
+    private void requireOwner(SkillUpdateRequest r, StaffMember me, String action) {
+        if (!Objects.equals(r.getStaff().getStaffId(), me.getStaffId())) {
+            throw new AppException("Bạn chỉ có thể " + action + " yêu cầu của chính mình",
+                    HttpStatus.FORBIDDEN);
+        }
+    }
+
     /** role-scoped listing with status & staff filters. */
     public List<SkillRequestDto> list(String scope, String status, Integer staffId) {
         List<SkillUpdateRequest> base = switch (scope) {

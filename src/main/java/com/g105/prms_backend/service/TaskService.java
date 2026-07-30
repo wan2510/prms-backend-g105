@@ -216,7 +216,14 @@ public class TaskService {
                 task.setAzureSyncStatus("SYNCED");
                 task.setUpdatedAt(OffsetDateTime.now());
             }
-            result.add(toDto(taskRepo.save(task)));
+            Task saved = taskRepo.save(task);
+            // Đồng bộ Azure là ĐƯỜNG THỨ HAI đưa task về FULFILLED (ngoài PM duyệt ở
+            // TaskWorkflowService). Trả % allocation ở đây luôn để hai đường cho ra
+            // cùng một kết quả. Query idempotent: chỉ đụng dòng CONFIRMED/ACTIVE.
+            if ("FULFILLED".equalsIgnoreCase(saved.getStatus())) {
+                assignmentRepo.releaseAllocationsByTask(saved.getTaskId());
+            }
+            result.add(toDto(saved));
         }
         return result;
     }

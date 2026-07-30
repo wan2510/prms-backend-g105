@@ -3,6 +3,7 @@ package com.g105.prms_backend.repository;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -38,4 +39,19 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Long> {
             + "AND UPPER(a.status) IN ('CONFIRMED','ACTIVE')")
     boolean existsTaskAssignableByProjectAndStaff(@Param("projectId") Long projectId,
                                                   @Param("staffId") Integer staffId);
+
+    /**
+     * Trả lại công suất khi task hoàn thành: đóng các allocation gắn với task này
+     * (CONFIRMED/ACTIVE -> COMPLETED) để chúng không còn được cộng vào
+     * sumAllocationByStaff nữa.
+     *
+     * Dùng native query vì entity Assignment KHÔNG map cột task_id (chỉ có FK
+     * fk_alloc_task ở DB). 'COMPLETED' đã nằm sẵn trong chk_alloc_status nên
+     * KHÔNG cần đổi schema.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE allocation SET status = N'COMPLETED', updated_at = SYSDATETIME() "
+            + "WHERE task_id = :taskId AND is_deleted = 0 "
+            + "AND UPPER(status) IN ('CONFIRMED','ACTIVE')", nativeQuery = true)
+    int releaseAllocationsByTask(@Param("taskId") Long taskId);
 }

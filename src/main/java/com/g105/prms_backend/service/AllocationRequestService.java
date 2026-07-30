@@ -20,6 +20,7 @@ import com.g105.prms_backend.model.dto.allocationrequest.CreateAllocationRequest
 import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.TeamLeadOptionDto;
+import com.g105.prms_backend.model.dto.allocationrequest.UpdateAllocationRequestReq;
 import com.g105.prms_backend.model.entity.AllocationRequest;
 import com.g105.prms_backend.model.entity.Assignment;
 import com.g105.prms_backend.model.entity.JobLevel;
@@ -63,6 +64,9 @@ public class AllocationRequestService {
 
     /** Trần công suất 1 nhân sự tại 1 thời điểm (%). */
     private static final BigDecimal MAX_CAPACITY = new BigDecimal("100");
+
+    /** Dấu nhận biết cảnh báo vượt công suất trong review_note (tránh ghi lặp). */
+    private static final String OVER_CAPACITY_TAG = "[Vượt công suất]";
 
     /** Trạng thái allocation được tính vào công suất đang dùng. */
     private static final Set<String> ACTIVE_ALLOCATION = Set.of("confirmed", "active");
@@ -199,6 +203,59 @@ public class AllocationRequestService {
                 .stream().map(this::toDto).collect(Collectors.toList());
     }
 
+    /**
+     * PM SỬA lại yêu cầu của mình khi TL chưa gửi ứng viên (SUBMITTED/PENDING).
+     * Từ REVIEWED trở đi thì khoá: TL đã chọn người dựa trên đúng bộ tiêu chí và
+     * khoảng thời gian cũ, đổi ngầm phía dưới sẽ làm quyết định của TL thành sai.
+     * Muốn sửa thì PM bấm Từ chối trước để yêu cầu về lại hàng đợi.
+     */
+    @Transactional
+    public AllocationRequestDto update(Long id, UpdateAllocationRequestReq req) {
+        AllocationRequest ar = getActive(id);
+        requireOwnerPm(ar);
+
+        String st = up(ar.getStatus());
+        if (!st.equals("SUBMITTED") && !st.equals("PENDING")) {
+            throw new AppException(
+                    "Chỉ sửa được yêu cầu TL chưa xử lý (hiện tại: " + label(st) + "). "
+                            + "Nếu TL đã gửi ứng viên, hãy Từ chối để yêu cầu quay lại hàng đợi.",
+                    HttpStatus.CONFLICT);
+        }
+        if (req.getEndDate().isBefore(req.getStartDate())) {
+            throw new AppException("Ngày kết thúc phải >= ngày bắt đầu", HttpStatus.BAD_REQUEST);
+        }
+        // chk_ar_effort: 0 < effort_percent <= 100 — cùng rule với create().
+        BigDecimal effort = req.getEffortPercent();
+        if (effort == null || effort.compareTo(BigDecimal.ZERO) <= 0
+                || effort.compareTo(MAX_CAPACITY) > 0) {
+            throw new AppException("Effort mỗi người phải trong khoảng 1–100%", HttpStatus.BAD_REQUEST);
+        }
+
+        Task task = req.getTaskId() != null ? taskRepo.findById(req.getTaskId()).orElse(null) : null;
+        if (task != null && task.getProject() != null
+                && !task.getProject().getProjectId().equals(ar.getProject().getProjectId())) {
+            throw new AppException("Task được chọn không thuộc dự án này", HttpStatus.BAD_REQUEST);
+        }
+        // Khoảng thời gian mới vẫn phải nằm trong timeline task/dự án — như lúc tạo.
+        validateWindow(req.getStartDate(), req.getEndDate(), ar.getProject(), task);
+
+        ar.setTask(task);
+        ar.setReviewedByTl(resolveTeamLead(req.getAssignedTlStaffId()));
+        ar.setJobPosition(req.getJobPositionId() != null
+                ? jobPositionRepo.findById(req.getJobPositionId()).orElse(null) : null);
+        ar.setJobLevel(req.getJobLevelId() != null
+                ? jobLevelRepo.findById(req.getJobLevelId()).orElse(null) : null);
+        ar.setRequiredSkills(new HashSet<>(resolveSkills(req.getSkillIds())));
+        ar.setEffortPercent(effort);
+        ar.setStartDate(req.getStartDate());
+        ar.setEndDate(req.getEndDate());
+        ar.setRequestNote(req.getRequestNote());
+
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "UPDATE", st, st);
+        return toDto(saved);
+    }
+
     @Transactional
     public AllocationRequestDto cancel(Long id) {
         AllocationRequest ar = getActive(id);
@@ -272,14 +329,67 @@ public class AllocationRequestService {
                     "Chỉ gửi được ứng viên cho yêu cầu đang chờ xử lý (hiện tại: " + label(st) + ")",
                     HttpStatus.CONFLICT);
         }
+        StaffMember candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
+
+        String old = ar.getStatus();
+        ar.setRequestedStaff(candidate);
+        ar.setReviewedByTl(tl);
+        ar.setReviewNote(withWarning(capacityWarning(candidate, ar), req.getNote()));
+        ar.setStatus("REVIEWED"); // TL đã gửi ứng viên, chờ PM duyệt
+        AllocationRequest saved = reqRepo.save(ar);
+        audit(saved, "SEND_CANDIDATE", old, "REVIEWED");
+        return toDto(saved);
+    }
+
+    /**
+     * TL ĐỔI LẠI ứng viên đã gửi, khi PM chưa duyệt cũng chưa từ chối (REVIEWED).
+     * Trước đây TL phải chờ PM bấm Từ chối mới chọn lại được người — chọn nhầm là
+     * kẹt. Trạng thái giữ nguyên REVIEWED, chỉ thay người và ghi chú.
+     */
+    @Transactional
+    public AllocationRequestDto changeCandidate(Long id, ConfirmAllocationReq req) {
+        StaffMember tl = currentUser.getStaff();
+        AllocationRequest ar = getActive(id);
+        requireAssignedTl(ar, tl);
+
+        String st = up(ar.getStatus());
+        if (!st.equals("REVIEWED")) {
+            throw new AppException(
+                    "Chỉ đổi được ứng viên khi yêu cầu đang chờ PM duyệt (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+
+        StaffMember previous = ar.getRequestedStaff();
+        if (previous != null && previous.getStaffId().equals(req.getCandidateStaffId())) {
+            throw new AppException("Ứng viên mới trùng với ứng viên đã gửi", HttpStatus.BAD_REQUEST);
+        }
+
+        StaffMember candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
+
+        ar.setRequestedStaff(candidate);
+        ar.setReviewedByTl(tl);
+        ar.setReviewNote(withWarning(capacityWarning(candidate, ar), req.getNote()));
+        AllocationRequest saved = reqRepo.save(ar);
+        // Trạng thái không đổi (REVIEWED → REVIEWED) nên audit ghi lại NGƯỜI bị thay,
+        // không dùng audit(...) vì hàm đó bọc sẵn giá trị vào khoá "status".
+        auditCandidateChange(saved, previous, candidate);
+        return toDto(saved);
+    }
+
+    /**
+     * Kiểm tra chung cho cả gửi ứng viên lần đầu (confirm) và đổi ứng viên
+     * (changeCandidate): đúng team, chưa bị gửi cho yêu cầu khác cùng dự án, và
+     * còn đủ công suất trong khoảng thời gian của yêu cầu.
+     */
+    private StaffMember resolveCandidate(AllocationRequest ar, StaffMember tl, Integer candidateStaffId) {
         // Ứng viên phải là nhân sự role STAFF thuộc team TL (loại TL & role khác).
         boolean valid = staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
-                .anyMatch(s -> s.getStaffId().equals(req.getCandidateStaffId()));
+                .anyMatch(s -> s.getStaffId().equals(candidateStaffId));
         if (!valid) {
             throw new AppException("Ứng viên phải là nhân viên (role STAFF) thuộc team bạn phụ trách",
                     HttpStatus.FORBIDDEN);
         }
-        StaffMember candidate = staffRepo.findById(req.getCandidateStaffId())
+        StaffMember candidate = staffRepo.findById(candidateStaffId)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
 
         // Không gửi trùng 1 người cho 2 yêu cầu còn hiệu lực của cùng dự án
@@ -301,18 +411,10 @@ public class AllocationRequestService {
                     HttpStatus.CONFLICT);
         }
 
-        // Cảnh báo sớm: nếu ngay tại bước gửi đã vượt trần công suất thì chặn luôn,
-        // để PM không phải duyệt rồi mới thấy lỗi.
-        checkCapacity(candidate, ar);
-
-        String old = ar.getStatus();
-        ar.setRequestedStaff(candidate);
-        ar.setReviewedByTl(tl);
-        ar.setReviewNote(req.getNote());
-        ar.setStatus("REVIEWED"); // TL đã gửi ứng viên, chờ PM duyệt
-        AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "SEND_CANDIDATE", old, "REVIEWED");
-        return toDto(saved);
+        // KHÔNG chặn vượt trần công suất ở đây nữa — chỉ hard block duy nhất còn lại
+        // là trùng phân bổ trong cùng dự án (kiểm ở approve()). Cảnh báo công suất do
+        // caller lấy qua capacityWarning() và ghi vào reviewNote.
+        return candidate;
     }
 
     // ── PM duyệt / từ chối ứng viên TL gửi ──────────────────────────────
@@ -348,8 +450,11 @@ public class AllocationRequestService {
                     HttpStatus.CONFLICT);
         }
 
-        // Chặn vượt trần công suất (>100%) trong khoảng thời gian yêu cầu.
-        checkCapacity(candidate, ar);
+        // KHÔNG chặn vượt trần công suất nữa: nếu TL đã cố ý chọn người quá tải thì
+        // PM vẫn duyệt được, và conflict over-allocation sẽ được sinh ngay bên dưới.
+        // (Nếu chỉ nới ở bước TL gửi mà vẫn chặn ở đây thì yêu cầu sẽ kẹt cứng ở
+        // REVIEWED — TL chọn được nhưng không ai duyệt nổi.)
+        String overWarning = capacityWarning(candidate, ar);
 
         // Sinh 1 dòng allocation (CONFIRMED). Native INSERT vì entity Assignment
         // không map task_id/allocation_request_id.
@@ -384,6 +489,13 @@ public class AllocationRequestService {
         }
 
         ar.setStatus("ALLOCATED");
+        // Giữ dấu vết "đã duyệt dù biết vượt công suất" để RM/Director hiểu vì sao
+        // conflict bên dưới xuất hiện. Bước TL gửi ứng viên thường đã ghi cảnh báo
+        // này rồi, nên chỉ thêm khi chưa có để không lặp hai lần.
+        if (overWarning != null
+                && (ar.getReviewNote() == null || !ar.getReviewNote().contains(OVER_CAPACITY_TAG))) {
+            ar.setReviewNote(withWarning(overWarning, ar.getReviewNote()));
+        }
 
         // GBR-01: sau khi sinh allocation, tự kiểm tra over-allocation của ứng viên.
         // em.flush() để sumAllocationByStaff thấy dòng vừa INSERT.
@@ -510,7 +622,7 @@ public class AllocationRequestService {
 
     /**
      * Tính tải của 1 nhân sự trong khoảng thời gian của yêu cầu `ar`, dùng ĐÚNG
-     * logic của checkCapacity() để con số hiển thị luôn khớp với quyết định chặn.
+     * logic của capacityWarning() để con số hiển thị luôn khớp với cảnh báo BE trả.
      * Ngoài allocation chính thức, còn liệt kê các yêu cầu đang "giữ chỗ" người này
      * (TL đã gửi, PM chưa duyệt) — đó chính là nguồn xung đột hay gặp nhất.
      */
@@ -565,14 +677,23 @@ public class AllocationRequestService {
         if (remaining.compareTo(BigDecimal.ZERO) < 0) {
             remaining = BigDecimal.ZERO;
         }
+
+        // Hai mức khác nhau về BẢN CHẤT, trước đây bị gộp làm một:
+        //  - HARD: trùng phân bổ trong chính dự án này → PM duyệt sẽ bị chặn bởi
+        //    kiểm tra trùng phân bổ, nên chọn cũng vô ích ⇒ khoá hẳn.
+        //  - SOFT: vượt trần 100% ⇒ VẪN cho chọn, chỉ cảnh báo là sẽ sinh xung đột
+        //    over-allocation (GBR-01) để RM/Director xử lý.
+        boolean overCapacity = used.add(effort).compareTo(MAX_CAPACITY) > 0;
         String block = null;
         if (sameProjectOverlap) {
             block = "Đã có phân bổ trùng thời gian trong chính dự án này";
-        } else if (used.add(effort).compareTo(MAX_CAPACITY) > 0) {
-            block = "Đang dùng " + strip(used) + "%, cộng " + strip(effort) + "% sẽ vượt 100%";
+        } else if (overCapacity) {
+            block = "Đang dùng " + strip(used) + "%, cộng " + strip(effort) + "% sẽ vượt 100% "
+                    + "— chọn người này sẽ tạo xung đột phân bổ cần RM/Director xử lý";
         }
 
         return CandidateWorkloadDto.builder()
+                .hardBlocked(sameProjectOverlap)
                 .staffId(s.getStaffId())
                 .fullName(s.getFullName())
                 .jobPositionName(s.getJobPosition() != null ? s.getJobPosition().getName() : null)
@@ -600,23 +721,35 @@ public class AllocationRequestService {
     }
 
     /**
-     * Chặn vượt trần công suất: tổng effort của các allocation đang hiệu lực GIAO
-     * thời gian với yêu cầu, cộng effort của yêu cầu, không được vượt 100%.
+     * Vượt trần công suất KHÔNG còn bị chặn (đổi hành vi theo yêu cầu nghiệp vụ
+     * 2026-07): TL/PM vẫn chọn/duyệt được người đã kín lịch, hệ thống chỉ CẢNH BÁO
+     * rồi để {@code ConflictService.checkAndCreateConflictCase} sinh xung đột
+     * over-allocation cho RM/Director xử lý (GBR-01).
+     *
+     * @return câu cảnh báo, hoặc null nếu còn đủ công suất.
      */
-    private void checkCapacity(StaffMember candidate, AllocationRequest ar) {
+    private String capacityWarning(StaffMember candidate, AllocationRequest ar) {
         BigDecimal effort = ar.getEffortPercent() != null ? ar.getEffortPercent() : BigDecimal.ZERO;
         BigDecimal used = activeAllocationsOf(candidate.getStaffId()).stream()
                 .filter(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()))
                 .map(a -> a.getAllocationPercent() != null ? a.getAllocationPercent() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal total = used.add(effort);
-        if (total.compareTo(MAX_CAPACITY) > 0) {
-            throw new AppException(
-                    candidate.getFullName() + " đã dùng " + strip(used) + "% công suất trong khoảng thời gian này; "
-                            + "cộng thêm " + strip(effort) + "% sẽ thành " + strip(total) + "% (vượt 100%). "
-                            + "Hãy chọn nhân sự khác hoặc giảm effort.",
-                    HttpStatus.CONFLICT);
+        if (total.compareTo(MAX_CAPACITY) <= 0) {
+            return null;
         }
+        return OVER_CAPACITY_TAG + " " + candidate.getFullName() + " đã dùng " + strip(used)
+                + "% trong khoảng thời gian này; cộng " + strip(effort) + "% thành " + strip(total)
+                + "% (vượt 100%) — sẽ sinh xung đột phân bổ cần RM/Director xử lý.";
+    }
+
+    /** Ghép cảnh báo công suất vào đầu ghi chú để PM đọc được ngay trên màn duyệt. */
+    private String withWarning(String warning, String note) {
+        String clean = note != null ? note.trim() : "";
+        if (warning == null) {
+            return clean.isEmpty() ? null : clean;
+        }
+        return clean.isEmpty() ? warning : warning + " " + clean;
     }
 
     private String strip(BigDecimal v) {
@@ -646,6 +779,26 @@ public class AllocationRequestService {
             log.warn("Không ghi được audit_log cho AllocationRequest {} ({}): {}",
                     ar.getId(), action, e.getMessage());
         }
+    }
+
+    /** Audit cho việc đổi ứng viên — khoá JSON là "candidate" thay vì "status". */
+    private void auditCandidateChange(AllocationRequest ar, StaffMember from, StaffMember to) {
+        try {
+            auditService.log(currentUser.getAccount(), "AllocationRequest", ar.getId(),
+                    "CHANGE_CANDIDATE",
+                    from != null ? candidateJson(from.getFullName()) : null,
+                    candidateJson(to.getFullName()));
+        } catch (RuntimeException e) {
+            log.warn("Không ghi được audit_log cho AllocationRequest {} (CHANGE_CANDIDATE): {}",
+                    ar.getId(), e.getMessage());
+        }
+    }
+
+    private String candidateJson(String fullName) {
+        if (fullName == null || fullName.isBlank()) {
+            return null;
+        }
+        return "{\"candidate\":\"" + fullName.trim().replace("\"", "'") + "\"}";
     }
 
     /** null/blank → null; ngược lại bọc thành JSON object hợp lệ với ISJSON(). */
@@ -701,8 +854,13 @@ public class AllocationRequestService {
                 .requestedStaffId(a.getRequestedStaff() != null ? a.getRequestedStaff().getStaffId() : null)
                 .requestedStaffName(a.getRequestedStaff() != null ? a.getRequestedStaff().getFullName() : null)
                 .reviewedByTlName(a.getReviewedByTl() != null ? a.getReviewedByTl().getFullName() : null)
+                .jobPositionId(a.getJobPosition() != null ? a.getJobPosition().getJobPositionId() : null)
                 .jobPositionName(a.getJobPosition() != null ? a.getJobPosition().getName() : null)
+                .jobLevelId(a.getJobLevel() != null ? a.getJobLevel().getJobLevelId() : null)
                 .jobLevelName(a.getJobLevel() != null ? a.getJobLevel().getName() : null)
+                .requiredSkillIds(a.getRequiredSkills() != null
+                        ? a.getRequiredSkills().stream().map(Skillset::getSkillsetId).collect(Collectors.toList())
+                        : List.of())
                 .requiredSkillNames(a.getRequiredSkills() != null
                         ? a.getRequiredSkills().stream().map(Skillset::getName).collect(Collectors.toList())
                         : List.of())

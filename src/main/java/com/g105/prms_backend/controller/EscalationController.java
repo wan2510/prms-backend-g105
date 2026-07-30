@@ -19,6 +19,14 @@ public class EscalationController {
         return ResponseEntity.ok(svc.escalate(req));
     }
 
+    /** RM sửa phân tích / phương án đề xuất khi Director chưa quyết. */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public ResponseEntity<EscalationDto> update(@PathVariable Long id,
+                                                @Valid @RequestBody CreateEscalationRequest req) {
+        return ResponseEntity.ok(svc.update(id, req));
+    }
+
     @GetMapping
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','DIRECTOR')")
     public List<EscalationDto> list(@RequestParam(required = false) String status) { return svc.list(status); }

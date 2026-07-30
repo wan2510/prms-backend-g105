@@ -79,15 +79,7 @@ public class ResourceRequirementService {
                     HttpStatus.CONFLICT);
         }
 
-        // Fold title/priority/neededBy/project into `reason` — same convention as
-        // ResourceRequestService (hiring_request has no dedicated columns for these).
-        String reason = String.format(
-                "%s%nƯu tiên: %s%nCần trước: %s%nDự án: %s%nLý do: %s",
-                req.getTitle() != null ? req.getTitle() : "",
-                req.getPriority() != null ? req.getPriority().toUpperCase() : "MEDIUM",
-                req.getNeededBy() != null ? req.getNeededBy().toString() : "N/A",
-                req.getProjectId() != null ? "#" + req.getProjectId() : "N/A",
-                req.getJustification());
+        String reason = foldReason(req);
 
         JobLevel jobLevel = null;
         if (req.getJobLevelId() != null) {
@@ -110,6 +102,60 @@ public class ResourceRequirementService {
         return saved;
     }
 
+    /**
+     * UC-49 — RM sửa lại yêu cầu tuyển dụng của mình khi Director chưa quyết
+     * (PENDING). Dùng lại chính body của create; bỏ qua chốt trùng vị trí vì đang
+     * sửa chính phiếu đó.
+     */
+    @Transactional
+    public HiringRequest updateRequirement(Long id, CreateResourceRequirementRequest req) {
+        HiringRequest hr = hiringRequestRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng",
+                        HttpStatus.NOT_FOUND));
+        if (!"PENDING".equalsIgnoreCase(hr.getStatus() == null ? "" : hr.getStatus())) {
+            throw new AppException("Chỉ sửa được yêu cầu đang chờ Director duyệt (PENDING)",
+                    HttpStatus.CONFLICT);
+        }
+        var rm = currentUser.getStaff();
+        if (hr.getRequestedByRm() == null
+                || !hr.getRequestedByRm().getStaffId().equals(rm.getStaffId())) {
+            throw new AppException("Bạn chỉ sửa được yêu cầu do chính mình tạo",
+                    HttpStatus.FORBIDDEN);
+        }
+
+        var jobPosition = jobPositionRepo.findById(req.getJobPositionId())
+                .orElseThrow(() -> new AppException("Không tìm thấy vị trí công việc",
+                        HttpStatus.NOT_FOUND));
+
+        // UC-49 BR-01: vẫn phải có ít nhất 1 kỹ năng và kỹ năng phải có trong từ điển.
+        var activeSkills = skillsetRepo.findByActiveTrueOrderByName();
+        Set<Skillset> skills = new HashSet<>();
+        for (var s : req.getSkills()) {
+            skills.add(activeSkills.stream()
+                    .filter(k -> k.getName().equalsIgnoreCase(s.getSkillName().trim()))
+                    .findFirst()
+                    .orElseThrow(() -> new AppException(
+                            "Kỹ năng không tồn tại trong từ điển: " + s.getSkillName(),
+                            HttpStatus.NOT_FOUND)));
+        }
+
+        JobLevel jobLevel = null;
+        if (req.getJobLevelId() != null) {
+            jobLevel = jobLevelRepo.findById(req.getJobLevelId())
+                    .orElseThrow(() -> new AppException("Không tìm thấy level", HttpStatus.NOT_FOUND));
+        }
+
+        hr.setJobPosition(jobPosition);
+        hr.setJobLevel(jobLevel);
+        hr.setQuantity(req.getHeadcount());
+        hr.setReason(foldReason(req));
+        hr.setUpdatedAt(OffsetDateTime.now());
+        HiringRequest saved = hiringRequestRepo.save(hr);
+
+        audit("UPDATE", id, null, "{\"quantity\":" + req.getHeadcount() + "}");
+        return saved;
+    }
+
     @Transactional
     public void submitRequirement(Long id) {
         // hiring_request has no DRAFT stage; creation already sets PENDING, so this
@@ -126,6 +172,20 @@ public class ResourceRequirementService {
                         HttpStatus.NOT_FOUND));
         hr.setStatus("CANCELLED");
         hiringRequestRepo.save(hr);
+    }
+
+    /**
+     * Fold title/priority/neededBy/project vào `reason` — hiring_request không có cột
+     * riêng cho những trường này. Dùng chung create/update để 2 luồng cùng format.
+     */
+    private String foldReason(CreateResourceRequirementRequest req) {
+        return String.format(
+                "%s%nƯu tiên: %s%nCần trước: %s%nDự án: %s%nLý do: %s",
+                req.getTitle() != null ? req.getTitle() : "",
+                req.getPriority() != null ? req.getPriority().toUpperCase() : "MEDIUM",
+                req.getNeededBy() != null ? req.getNeededBy().toString() : "N/A",
+                req.getProjectId() != null ? "#" + req.getProjectId() : "N/A",
+                req.getJustification());
     }
 
     public HiringRequestDto toDto(HiringRequest hr) {

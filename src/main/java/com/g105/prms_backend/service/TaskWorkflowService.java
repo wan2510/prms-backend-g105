@@ -13,6 +13,7 @@ import com.g105.prms_backend.model.dto.task.MyTaskDto;
 import com.g105.prms_backend.model.dto.task.ReviewTaskRequest;
 import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.model.entity.Task;
+import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.TaskWorkflowRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class TaskWorkflowService {
     private final TaskWorkflowRepository taskRepo;
     private final CurrentUserService currentUser;
     private final TaskService taskService; // UC-30: đẩy trạng thái sang Azure DevOps
+    private final AssignmentRepository assignmentRepo; // trả % allocation khi task xong
 
     /** Trạng thái Staff được phép bấm "xác nhận hoàn thành" từ đó. */
     private static final Set<String> CONFIRMABLE = Set.of("PENDING", "RECEIVED", "REQUESTING");
@@ -134,6 +136,11 @@ public class TaskWorkflowService {
         if ("APPROVE".equals(action)) {
             t.setStatus("FULFILLED"); // mark as done
             t.setReviewNote(null);
+            // Task đã hoàn thành -> TRẢ LẠI công suất cho Staff: các allocation gắn
+            // với task này chuyển CONFIRMED/ACTIVE -> COMPLETED nên không còn được
+            // cộng vào tổng % phân bổ hiện tại của Staff (SCR-23 / SCR-24).
+            // Allocation cấp dự án (task_id = NULL) KHÔNG bị ảnh hưởng.
+            assignmentRepo.releaseAllocationsByTask(t.getTaskId());
         } else if ("REJECT".equals(action)) {
             if (req.getReason() == null || req.getReason().isBlank()) {
                 throw new AppException("Cần nhập lý do khi từ chối", HttpStatus.BAD_REQUEST);

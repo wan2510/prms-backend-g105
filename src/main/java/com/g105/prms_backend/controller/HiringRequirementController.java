@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -42,6 +43,14 @@ public class HiringRequirementController {
     public ResponseEntity<HiringRequestDto> create(@Valid @RequestBody CreateResourceRequirementRequest req) {
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(svc.toDto(svc.createRequirement(req)));
+    }
+
+    /** RM sửa yêu cầu của mình khi Director chưa quyết (PENDING). */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public ResponseEntity<HiringRequestDto> update(@PathVariable Long id,
+                                                  @Valid @RequestBody CreateResourceRequirementRequest req) {
+        return ResponseEntity.ok(svc.toDto(svc.updateRequirement(id, req)));
     }
 
     @PatchMapping("/{id}/decision")

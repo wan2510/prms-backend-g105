@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -61,6 +62,21 @@ public class SkillRequestController {
     @PreAuthorize("hasRole('STAFF')")
     public ResponseEntity<SkillRequestDto> create(@Valid @RequestBody CreateSkillRequestRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(svc.create(req));
+    }
+
+    /** Staff sửa yêu cầu của chính mình khi còn PENDING (dùng lại body của create). */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('STAFF')")
+    public SkillRequestDto update(@PathVariable Long id,
+                                  @Valid @RequestBody CreateSkillRequestRequest req) {
+        return svc.update(id, req);
+    }
+
+    /** Staff huỷ yêu cầu của chính mình khi còn PENDING. */
+    @PatchMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('STAFF')")
+    public SkillRequestDto cancel(@PathVariable Long id) {
+        return svc.cancel(id);
     }
 
     /** HR only: approve-and-apply or reject. */

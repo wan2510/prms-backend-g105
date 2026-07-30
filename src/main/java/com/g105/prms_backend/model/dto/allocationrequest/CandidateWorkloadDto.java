@@ -34,10 +34,21 @@ public class CandidateWorkloadDto {
     /** 100 - usedPercent (không âm). */
     private BigDecimal remainingPercent;
 
-    /** usedPercent + requestPercent <= 100 và không trùng phân bổ trong cùng dự án. */
+    /**
+     * Còn chọn được thoải mái: không vượt 100% và không trùng phân bổ cùng dự án.
+     * available = false KHÔNG còn đồng nghĩa với "bị khoá" — xem hardBlocked.
+     */
     private boolean available;
 
-    /** Vì sao không chọn được (null nếu chọn được) — hiển thị nguyên văn cho TL/PM. */
+    /**
+     * TRUE = chặn cứng, không cách nào chọn được (đang có phân bổ trùng thời gian
+     * trong CHÍNH dự án này → sẽ vi phạm ràng buộc trùng phân bổ khi PM duyệt).
+     * FALSE mà available cũng FALSE = vượt trần 100%: VẪN chọn được, chỉ là sẽ sinh
+     * xung đột over-allocation cho RM/Director xử lý (GBR-01).
+     */
+    private boolean hardBlocked;
+
+    /** Vì sao không chọn được / vì sao nên cân nhắc — hiển thị nguyên văn cho TL/PM. */
     private String blockReason;
 
     /** Các nhiệm vụ đang chồng lịch với khoảng thời gian của yêu cầu. */

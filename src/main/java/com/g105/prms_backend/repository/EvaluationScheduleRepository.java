@@ -22,4 +22,13 @@ public interface EvaluationScheduleRepository extends JpaRepository<EvaluationSc
     @Query("SELECT s FROM EvaluationSchedule s WHERE s.teamLead.staffId = :tlStaffId "
             + "AND s.deleted = false ORDER BY s.createdAt DESC")
     List<EvaluationSchedule> findByTeamLead(@Param("tlStaffId") Integer tlStaffId);
+
+    /**
+     * Số lần Staff đã từ chối lịch đánh giá của cùng một yêu cầu kỹ năng. Dùng để
+     * tự huỷ yêu cầu khi vượt ngưỡng, thay vì để TL–Staff lặp vô hạn.
+     */
+    @Query("SELECT COUNT(s) FROM EvaluationSchedule s "
+            + "WHERE s.skillRequest.skillRequestId = :skillRequestId "
+            + "AND s.status = 'DECLINED' AND s.deleted = false")
+    long countDeclinedForSkillRequest(@Param("skillRequestId") Long skillRequestId);
 }

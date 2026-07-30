@@ -94,7 +94,7 @@ public class ProfileService {
                 && userRepo.findByEmailAndDeletedFalse(req.getEmail()).isPresent()) {
             throw new AppException("Email đã được sử dụng bởi tài khoản khác.", HttpStatus.CONFLICT);
         }
-        account.setEmail(req.getEmail());
+        account.setEmail(req.getEmail().trim());
         account.setUpdatedAt(OffsetDateTime.now());
         userRepo.save(account);
         return toDto(account);
@@ -105,6 +105,12 @@ public class ProfileService {
         var account = currentUser.getAccount();
         if (!passwordEncoder.matches(req.getCurrentPassword(), account.getPasswordHash())) {
             throw new AppException("Mật khẩu hiện tại không đúng.", HttpStatus.BAD_REQUEST);
+        }
+        // Đổi sang chính mật khẩu cũ là thao tác vô nghĩa — chặn để người dùng không
+        // tưởng nhầm là đã đổi thành công.
+        if (passwordEncoder.matches(req.getNewPassword(), account.getPasswordHash())) {
+            throw new AppException("Mật khẩu mới phải khác mật khẩu hiện tại.",
+                    HttpStatus.BAD_REQUEST);
         }
         account.setPasswordHash(passwordEncoder.encode(req.getNewPassword()));
         account.setUpdatedAt(OffsetDateTime.now());

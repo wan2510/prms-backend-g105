@@ -1,5 +1,6 @@
 package com.g105.prms_backend.service;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -43,9 +44,51 @@ public class ResourceRequestService {
 
     @Transactional
     public ResourceRequestDto createRequest(CreateResourceRequestRequest req) {
-        JobPosition jobPosition = resolveJobPosition(req);
+        HiringRequest hr = HiringRequest.builder()
+                .requestedByRm(currentStaff())
+                .jobPosition(resolveJobPosition(req))
+                .quantity(Math.max(req.getHeadcount(), 1))
+                .reason(foldReason(req))
+                .status("PENDING")
+                .build();
 
-        String reason = String.format(
+        return toDto(hiringRequestRepo.save(hr));
+    }
+
+    /**
+     * RM sửa lại phiếu của mình khi Director chưa quyết (PENDING). Trước đây chỉ có
+     * thu hồi rồi tạo lại — mất luôn dấu vết phiếu gốc.
+     */
+    @Transactional
+    public ResourceRequestDto updateRequest(Long id, CreateResourceRequestRequest req) {
+        HiringRequest hr = hiringRequestRepo.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy resource request",
+                        HttpStatus.NOT_FOUND));
+        if (!"PENDING".equalsIgnoreCase(hr.getStatus())) {
+            throw new AppException(
+                    "Chỉ sửa được yêu cầu đang chờ Director duyệt (PENDING).",
+                    HttpStatus.CONFLICT);
+        }
+        StaffMember me = currentStaff();
+        if (hr.getRequestedByRm() == null
+                || !hr.getRequestedByRm().getStaffId().equals(me.getStaffId())) {
+            throw new AppException("Bạn chỉ sửa được yêu cầu do chính mình tạo",
+                    HttpStatus.FORBIDDEN);
+        }
+
+        hr.setJobPosition(resolveJobPosition(req));
+        hr.setQuantity(Math.max(req.getHeadcount(), 1));
+        hr.setReason(foldReason(req));
+        hr.setUpdatedAt(OffsetDateTime.now());
+        return toDto(hiringRequestRepo.save(hr));
+    }
+
+    /**
+     * hiring_request không có cột riêng cho title/priority/neededBy/skill nên gộp
+     * hết vào `reason`. Dùng chung cho create và update để 2 luồng không lệch format.
+     */
+    private String foldReason(CreateResourceRequestRequest req) {
+        return String.format(
                 "%s%nƯu tiên: %s%nCần trước: %s%nSkill: %s%nLý do: %s",
                 req.getTitle() != null ? req.getTitle() : "",
                 req.getPriority() != null ? req.getPriority().toUpperCase() : "MEDIUM",
@@ -54,16 +97,6 @@ public class ResourceRequestService {
                         ? req.getSkills().get(0).getSkillName() + " (" + req.getSkills().get(0).getLevel() + ")"
                         : "N/A",
                 req.getJustification() != null ? req.getJustification() : "");
-
-        HiringRequest hr = HiringRequest.builder()
-                .requestedByRm(currentStaff())
-                .jobPosition(jobPosition)
-                .quantity(Math.max(req.getHeadcount(), 1))
-                .reason(reason)
-                .status("PENDING")
-                .build();
-
-        return toDto(hiringRequestRepo.save(hr));
     }
 
     @Transactional
@@ -76,10 +109,21 @@ public class ResourceRequestService {
         }
     }
 
+    /**
+     * RM thu hồi phiếu xin tuyển. CHỈ cho phép khi phiếu còn đang chờ Director
+     * (PENDING). Trước đây không kiểm tra trạng thái nên gọi thẳng API có thể hủy
+     * cả phiếu đã APPROVED / REJECTED / FULFILLED (FE có ẩn nút nhưng đó không
+     * phải là ràng buộc nghiệp vụ).
+     */
     @Transactional
     public void recallRequest(Long id) {
         HiringRequest hr = hiringRequestRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy resource request", HttpStatus.NOT_FOUND));
+        if (!"PENDING".equalsIgnoreCase(hr.getStatus())) {
+            throw new AppException(
+                    "Chỉ thu hồi được yêu cầu đang ở trạng thái chờ duyệt (PENDING).",
+                    HttpStatus.CONFLICT);
+        }
         hr.setStatus("CANCELLED");
         hiringRequestRepo.save(hr);
     }
