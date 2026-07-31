@@ -5,6 +5,18 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Team (phòng ban) — nhóm nhân sự do một TEAM_LEAD phụ trách. Map bảng
+ * `department`, nên trong code cùng một khái niệm khi thì gọi là team khi thì
+ * gọi là department.
+ *
+ * <p>Vai trò nghiệp vụ: team là ranh giới phân quyền của TEAM_LEAD. TL chỉ
+ * được xem workload, chọn ứng viên cho yêu cầu nhân sự, mở lịch đánh giá kỹ
+ * năng và duyệt việc cho những nhân viên thuộc team mình.
+ *
+ * <p>Do ADMIN/HR quản lý; ngừng dùng thì tắt {@link #active} hoặc xoá mềm qua
+ * {@link #deleted} chứ không xoá cứng vì nhân viên vẫn trỏ về team cũ.
+ */
 @Entity
 @Table(name = "department")
 @Getter
@@ -21,6 +33,12 @@ public class Team {
     @Column(name = "name", nullable = false, length = 150)
     private String teamName;
 
+    /**
+     * Trưởng nhóm. Bản thân TL cũng là một nhân viên và thường thuộc chính
+     * team này, nên đây là quan hệ tự tham chiếu gián tiếp qua staff. Null khi
+     * team chưa có người phụ trách — lúc đó không ai xử lý được yêu cầu nhân
+     * sự định tuyến về team.
+     */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "leader_staff_id")
     private StaffMember teamLead;
@@ -31,6 +49,7 @@ public class Team {
     @Column(name = "is_deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
 
+    /** Mã team; tự sinh dạng DEP-xxxxxxxx nếu không nhập, vì cột là NOT NULL. */
     @Column(name = "code", nullable = false, length = 50)
     private String code;
 

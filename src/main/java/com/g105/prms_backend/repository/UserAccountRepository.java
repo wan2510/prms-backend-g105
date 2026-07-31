@@ -10,6 +10,16 @@ import org.springframework.data.repository.query.Param;
 
 import com.g105.prms_backend.model.entity.UserAccount;
 
+/**
+ * Truy vấn tài khoản đăng nhập (user account) — dùng cho xác thực/phân quyền và
+ * cho màn quản lý tài khoản của ADMIN. UserAccount là nơi lưu vai trò, còn hồ sơ
+ * nhân sự nằm ở StaffMember; tài khoản của người ngoài danh sách nhân sự có thể
+ * không gắn staff nào.
+ *
+ * Ba query tra cứu đầu tiên đều JOIN FETCH ua.role vì ngay sau khi nạp tài khoản,
+ * luồng đăng nhập phải đọc mã vai trò để dựng authority — nếu để lazy sẽ nổ
+ * LazyInitializationException khi session đã đóng.
+ */
 public interface UserAccountRepository extends JpaRepository<UserAccount, Integer> {
 
     @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role WHERE ua.username = :username AND ua.deleted = false")
@@ -21,6 +31,12 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Intege
     @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role WHERE ua.staff.staffId = :staffId AND ua.deleted = false")
     Optional<UserAccount> findByStaff_StaffIdAndDeletedFalse(@Param("staffId") Integer staffId);
 
+    /**
+     * Tài khoản đang ở một trạng thái nào đó và không đổi gì kể từ mốc cutoff.
+     * Dùng để tự mở khoá các tài khoản LOCKED đã quá hạn khoá: cutoff là "bây giờ
+     * trừ thời gian khoá", nên bản ghi trả về là những tài khoản bị khoá đủ lâu.
+     * Mốc so sánh là updatedAt, tức mọi thao tác sửa tài khoản đều làm gia hạn.
+     */
     List<UserAccount> findByStatusAndUpdatedAtBefore(String status, OffsetDateTime cutoff);
 
     /** SCR-06 — Account List (Admin): toàn bộ tài khoản chưa xoá mềm, kèm role + staff. */
@@ -28,12 +44,22 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Intege
             + "WHERE ua.deleted = false ORDER BY ua.createdAt DESC")
     List<UserAccount> findAllWithRoleAndStaff();
 
-    /** SCR-06/07 BR — đếm Admin đang ACTIVE (chặn gỡ Admin cuối cùng). */
+    /**
+     * SCR-06/07 BR — đếm Admin đang ACTIVE (chặn gỡ Admin cuối cùng).
+     *
+     * Gọi trước khi đổi vai trò, khoá hoặc xoá một tài khoản ADMIN: nếu kết quả
+     * bằng 1 thì đó là quản trị viên duy nhất còn dùng được, không cho phép thao
+     * tác vì hệ thống sẽ mất lối vào phần quản trị.
+     */
     long countByRole_CodeAndStatusAndDeletedFalse(String roleCode, String status);
 
     /**
      * UC-13 — accounts created within a date range ("Newly Created" filter for
      * the new-staff export), joined with their staff profile.
+     *
+     * Khoảng thời gian là nửa mở [from, to) nên bên gọi truyền mốc đầu ngày và đầu
+     * ngày kế tiếp là bao trọn ngày cuối. LEFT JOIN FETCH ua.staff vì tài khoản có
+     * thể chưa gắn hồ sơ nhân sự, dùng INNER sẽ âm thầm bỏ sót các tài khoản đó.
      */
     @Query("SELECT ua FROM UserAccount ua JOIN FETCH ua.role LEFT JOIN FETCH ua.staff "
             + "WHERE ua.deleted = false AND ua.createdAt >= :from AND ua.createdAt < :to "

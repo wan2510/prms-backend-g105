@@ -11,8 +11,19 @@ import org.springframework.data.repository.query.Param;
 
 import com.g105.prms_backend.model.entity.StaffMember;
 
+/**
+ * Truy vấn hồ sơ nhân sự (staff member) — kho nguồn lực dùng chung cho HR, RM,
+ * TL và các dashboard. Nhân sự nghỉ việc được xoá mềm nên mọi query đều lọc
+ * deleted = false. StaffMember KHÔNG lưu vai trò: muốn lọc theo role phải join
+ * sang UserAccount (xem findStaffCandidatesByTeamLead / findAllTeamLeads).
+ */
 public interface StaffMemberRepository extends JpaRepository<StaffMember, Integer> {
 
+    /**
+     * Danh sách nhân sự kèm sẵn thông tin team trong một lượt truy vấn.
+     * LEFT JOIN FETCH để tránh N+1 khi màn hình hiển thị tên team của từng người,
+     * và là LEFT chứ không INNER vì nhân sự chưa được xếp vào team nào vẫn phải xuất hiện.
+     */
     @Query("SELECT s FROM StaffMember s LEFT JOIN FETCH s.team WHERE s.deleted = false")
     List<StaffMember> findAllActiveWithTeam();
 
@@ -24,6 +35,13 @@ public interface StaffMemberRepository extends JpaRepository<StaffMember, Intege
     /**
      * UC-06 — staff directory with optional filters (job level, job position,
      * skillset, status) and name search, paginated and sorted via Pageable.
+     *
+     * Mẫu ":param IS NULL OR ..." cho phép truyền null để bỏ qua từng bộ lọc, nhờ
+     * đó chỉ cần một câu JPQL thay vì dựng query động. LEFT JOIN s.skills kèm
+     * DISTINCT vì một người có nhiều kỹ năng sẽ bị nhân dòng khi lọc theo skillset.
+     * Ô tìm kiếm khớp cả họ tên lẫn mã nhân viên, không phân biệt hoa thường.
+     *
+     * @param search chuỗi tìm theo tên hoặc mã nhân viên; null nghĩa là không tìm
      */
     @Query("SELECT DISTINCT s FROM StaffMember s LEFT JOIN s.skills sk "
             + "WHERE s.deleted = false "
@@ -40,16 +58,37 @@ public interface StaffMemberRepository extends JpaRepository<StaffMember, Intege
                              @Param("search") String search,
                              Pageable pageable);
 
+    /**
+     * Tổng số hồ sơ nhân sự còn tồn tại. "Active" ở tên method nói về việc chưa bị
+     * xoá mềm, KHÔNG phải cột status — người đã nghỉ việc (Resigned/Terminated)
+     * vẫn được đếm ở đây.
+     */
     @Query("SELECT COUNT(s) FROM StaffMember s WHERE s.deleted = false")
     long countActiveRecords();
 
+    /**
+     * Đếm nhân sự theo một giá trị status cụ thể (Active, OnLeave, Resigned...).
+     * Bọc UPPER cả hai vế vì dữ liệu cũ lưu status lẫn lộn hoa thường.
+     */
     @Query("SELECT COUNT(s) FROM StaffMember s WHERE s.deleted = false "
             + "AND UPPER(s.status) = UPPER(:status)")
     long countByStatusValue(@Param("status") String status);
 
+    /**
+     * Phân bố nhân sự theo trạng thái cho biểu đồ dashboard HR — gom nhóm ngay ở DB
+     * thay vì tải hết hồ sơ về đếm trong Java.
+     *
+     * @return mỗi phần tử là cặp [status, số lượng]; status giữ nguyên hoa thường
+     *         như đang lưu trong DB nên bên gọi cần tự chuẩn hoá trước khi gộp nhóm
+     */
     @Query("SELECT s.status, COUNT(s) FROM StaffMember s WHERE s.deleted = false GROUP BY s.status")
     List<Object[]> countGroupByStatus();
 
+    /**
+     * Đếm nhân sự mới được tạo từ một mốc thời gian trở đi — chỉ số "nhân sự mới
+     * trong tháng" trên dashboard HR. Mốc so sánh là thời điểm tạo hồ sơ trong hệ
+     * thống, không phải ngày vào làm thực tế.
+     */
     @Query("SELECT COUNT(s) FROM StaffMember s WHERE s.deleted = false "
             + "AND s.createdAt >= :from")
     long countCreatedSince(@Param("from") java.time.OffsetDateTime from);

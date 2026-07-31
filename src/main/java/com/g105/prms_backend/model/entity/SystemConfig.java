@@ -58,6 +58,7 @@ public class SystemConfig {
     @Column(name = "sync_interval_minutes")
     private Integer syncIntervalMinutes;
 
+    /** Kết quả lần đồng bộ gần nhất, để ADMIN biết tích hợp còn chạy tốt hay không. */
     @Column(name = "last_sync_at")
     private OffsetDateTime lastSyncAt;
 
@@ -65,12 +66,21 @@ public class SystemConfig {
     @Column(name = "last_sync_status", length = 20)
     private String lastSyncStatus;
 
+    /** Thông báo lỗi chi tiết của lần đồng bộ gần nhất (giới hạn 1000 ký tự). */
     @Column(name = "last_sync_message", length = 1000)
     private String lastSyncMessage;
 
+    /** Tên ADMIN sửa cấu hình lần cuối, lưu dạng chuỗi chứ không phải khoá ngoại. */
     @Column(name = "updated_by", length = 100)
     private String updatedBy;
 
+    /**
+     * Ba cột dưới đây là di sản của thiết kế "bảng cấu hình dạng key-value"
+     * và đều là NOT NULL, nên prePersist phải điền giá trị mặc định
+     * ("azure.devops" / chuỗi rỗng / "JSON") cho đủ ràng buộc.
+     * SystemConfigService KHÔNG đọc hay ghi ba cột này — cấu hình thật nằm ở
+     * các cột azure_* phía trên.
+     */
     @Column(name = "config_key", nullable = false, length = 150)
     private String configKey;
 

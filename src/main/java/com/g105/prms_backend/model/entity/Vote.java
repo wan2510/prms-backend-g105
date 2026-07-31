@@ -29,6 +29,15 @@ import lombok.Setter;
  * với Resolution Type của proposal (ConflictService.ensureResolveWay) để không
  * phải sửa schema. `decision` = APPROVE | REJECT (spec SCR-36).
  * "Không vote 2 lần trên cùng proposal" enforce ở service.
+ *
+ * <p>Vai trò trong luồng xử lý xung đột: khi các bên đã đề xuất phương án, RM,
+ * PM và TL liên quan bỏ phiếu để chọn cách xử lý. Kết quả kiểm phiếu quyết
+ * định conflict được đóng hay phải đẩy lên DIRECTOR.
+ *
+ * <p>LƯU Ý ÁNH XẠ GIÁ TRỊ: giao diện dùng APPROVE/REJECT nhưng ràng buộc
+ * chk_vote_decision của DB chỉ nhận AGREE | DISAGREE | ABSTAIN, nên
+ * ConflictService chuyển đổi hai chiều; giá trị không nhận diện được coi là
+ * ABSTAIN. Bản ghi chỉ ghi một lần, không có luồng sửa phiếu đã bỏ.
  */
 @Entity @Table(name = "vote")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
@@ -38,6 +47,7 @@ public class Vote {
     @Column(name = "vote_id")
     private Long voteId;
 
+    /** Xung đột chứa phương án được bầu; lưu dư để đếm phiếu theo conflict cho nhanh. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conflict_id", nullable = false)
     private ConflictCase conflictCase;
@@ -53,14 +63,16 @@ public class Vote {
     @JoinColumn(name = "resolve_way_id", nullable = false)
     private ResolveWay resolveWay;
 
+    /** Người bỏ phiếu (RM, PM hoặc TL liên quan tới xung đột). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "voter_staff_id", nullable = false)
     private StaffMember voterStaff;
 
-    /** APPROVE | REJECT (SCR-36 Vote mode). */
+    /** APPROVE | REJECT (SCR-36 Vote mode); lưu xuống DB thành AGREE | DISAGREE | ABSTAIN. */
     @Column(name = "decision", nullable = false, length = 30)
     private String decision;
 
+    /** Lý do người bỏ phiếu nêu kèm, để RM tổng hợp khi phải escalate lên DIRECTOR. */
     @Column(name = "comment", columnDefinition = "NVARCHAR(MAX)")
     private String comment;
 

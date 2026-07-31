@@ -23,6 +23,12 @@ import lombok.Setter;
  * UC-14 (Import List Staff) — TDS entity "ImportBatch" [FT-14, FT-20].
  * One row per confirmed import run; error_log holds the per-row error report
  * (JSON) that HR can download after the run (UC-14 step 7).
+ *
+ * <p>Ý nghĩa nghiệp vụ: HR nhập danh sách nhân viên hàng loạt từ file bảng
+ * tính thay vì gõ tay từng người. Mỗi lần bấm xác nhận import sinh đúng một
+ * bản ghi ở đây, đóng vai trò biên lai: đã đọc bao nhiêu dòng, tạo mới bao
+ * nhiêu, cập nhật bao nhiêu, bỏ qua bao nhiêu và vì sao. Bản ghi chỉ ghi một
+ * lần, không có luồng sửa hay xoá.
  */
 @Entity
 @Table(name = "import_batch")
@@ -46,6 +52,11 @@ public class ImportBatch {
     @Column(name = "source_filename", length = 500)
     private String sourceFilename;
 
+    /**
+     * Thống kê kết quả một lần chạy: tổng số dòng đọc được, số nhân viên tạo
+     * mới, số nhân viên đã có sẵn và được cập nhật lại, số dòng bị bỏ qua vì
+     * lỗi dữ liệu. HR đối chiếu bốn con số này để biết đợt import có sạch không.
+     */
     @Column(name = "total_rows", nullable = false)
     private int totalRows;
 

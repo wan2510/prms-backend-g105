@@ -25,6 +25,17 @@ import lombok.Setter;
  * Lifecycle: PENDING → ACCEPTED | DECLINED (staff response, UC-42)
  *            PENDING → CANCELLED (TL withdraws, UC-42 AF-01)
  *            ACCEPTED → COMPLETED (result recorded, UC-17).
+ *
+ * <p>Ý nghĩa nghiệp vụ: đây là buổi hẹn kiểm tra tay nghề giữa một TEAM_LEAD
+ * và một nhân viên. Lịch thường được mở sau khi HR duyệt một
+ * {@link SkillUpdateRequest} (nhân viên xin nâng mức kỹ năng), nhưng TL cũng
+ * được phép chủ động tạo lịch đánh giá — khi đó service tự sinh một
+ * SkillUpdateRequest tương ứng để có chỗ ghi kết quả.
+ *
+ * <p>Liên động với yêu cầu kỹ năng gốc: khi lịch được tạo, yêu cầu chuyển sang
+ * trạng thái "đang đánh giá"; nếu nhân viên từ chối hoặc TL huỷ lịch thì yêu
+ * cầu được trả về PENDING để xếp lịch lại. Khi TL chấm điểm xong, lịch chuyển
+ * COMPLETED và kết quả được ghi ngược vào yêu cầu.
  */
 @Entity
 @Table(name = "evaluation_schedule")
@@ -40,7 +51,11 @@ public class EvaluationSchedule {
     @Column(name = "schedule_id")
     private Long scheduleId;
 
-    /** Originating skill update request, when scheduled from one (UC-15 step 1). */
+    /**
+     * Originating skill update request, when scheduled from one (UC-15 step 1).
+     * Null chỉ với dữ liệu cũ; luồng hiện tại luôn có một yêu cầu kỹ năng đi kèm
+     * (hoặc lấy từ yêu cầu của nhân viên, hoặc do TL tạo lịch nên sinh ra).
+     */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "skill_request_id")
     private SkillUpdateRequest skillRequest;
@@ -63,6 +78,10 @@ public class EvaluationSchedule {
     @Column(name = "scope", length = 500, nullable = false)
     private String scope;
 
+    /**
+     * PENDING | ACCEPTED | DECLINED | CANCELLED | COMPLETED
+     * (hằng số SCHEDULE_* trong util/HrStatus).
+     */
     @Column(name = "status", length = 30, nullable = false)
     private String status;
 

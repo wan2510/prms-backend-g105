@@ -4,6 +4,15 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Danh mục vị trí công việc (Developer, Tester, BA...), do ADMIN quản lý.
+ * Trả lời câu hỏi "người này làm nghề gì", trong khi {@link JobLevel} trả lời
+ * "ở cấp bậc nào" và {@link Skillset} trả lời "biết công nghệ gì".
+ *
+ * <p>Được tham chiếu bởi hồ sơ nhân viên, yêu cầu xin nhân sự và yêu cầu tuyển
+ * dụng. Ngừng sử dụng thì tắt cờ {@link #active} chứ không xoá, để dữ liệu cũ
+ * còn tham chiếu không bị hỏng.
+ */
 @Entity
 @Table(name = "job_position")
 @Getter

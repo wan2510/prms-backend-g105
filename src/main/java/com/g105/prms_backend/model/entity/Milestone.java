@@ -29,6 +29,13 @@ import lombok.Setter;
  * nữa thì đặt status = CANCELLED (Task đã liên kết vẫn giữ tham chiếu).
  * (Cột `deleted` giữ theo convention chung của codebase nhưng không có
  * endpoint xoá.)
+ *
+ * <p>Ý nghĩa nghiệp vụ: milestone là mốc bàn giao của dự án ("xong giai đoạn
+ * phân tích", "bàn giao bản beta"). PM tự tạo và cập nhật trong màn hình lập
+ * kế hoạch. Mỗi {@link Task} có thể gắn tuỳ chọn vào một milestone để biết
+ * công việc đó phục vụ mốc nào.
+ *
+ * <p>LƯU Ý: class tên Milestone nhưng bảng là `project_milestone`.
  */
 @Entity
 @Table(name = "project_milestone")
@@ -44,6 +51,7 @@ public class Milestone {
     @Column(name = "milestone_id")
     private Long milestoneId;
 
+    /** Dự án chứa mốc này; một dự án có nhiều milestone, milestone không dùng lại giữa các dự án. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
@@ -51,6 +59,7 @@ public class Milestone {
     @Column(name = "milestone_name", nullable = false, length = 150)
     private String name;
 
+    /** Khoảng thời gian dự kiến của mốc; dùng để so với hạn của các task thuộc mốc. */
     @Column(name = "start_date", nullable = false)
     private LocalDate startDate;
 

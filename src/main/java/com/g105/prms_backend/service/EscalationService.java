@@ -42,7 +42,7 @@ public class EscalationService {
     private UserAccount currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
-            .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
+            .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED));
     }
 
     private StaffMember currentStaff() {
@@ -87,7 +87,7 @@ public class EscalationService {
     @Transactional
     public EscalationDto escalate(CreateEscalationRequest req) {
         var c = conflictRepo.findById(req.getConflictCaseId())
-            .orElseThrow(() -> new AppException("Conflict case not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
         if (!"Escalated".equals(c.getStatus())) {
             c.setStatus("Escalated");
             c.setUpdatedAt(OffsetDateTime.now());
@@ -115,7 +115,7 @@ public class EscalationService {
     @Transactional
     public EscalationDto update(Long id, CreateEscalationRequest req) {
         var e = escalationRepo.findById(id)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
 
         if (e.getDirectorDecision() != null) {
             throw new AppException(
@@ -156,15 +156,15 @@ public class EscalationService {
 
     public EscalationDto detail(Long id) {
         return toDto(escalationRepo.findById(id)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND)));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND)));
     }
 
     @Transactional
     public EscalationDto recordDirectorDecision(Long id, DirectorDecisionRequest req) {
         var e = escalationRepo.findById(id)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
         if (e.getDirectorDecision() != null)
-            throw new AppException("Decision already recorded and cannot be changed (GBR-05)", HttpStatus.CONFLICT);
+            throw new AppException("Quyết định đã được ghi nhận và không thể thay đổi (GBR-05)", HttpStatus.CONFLICT);
 
         e.setDirectorDecision(req.getDecisionText());
         e.setDecisionAt(OffsetDateTime.now());
@@ -179,9 +179,9 @@ public class EscalationService {
     @Transactional
     public EscalationDto implementDecision(Long id, ImplementRequest req) {
         var e = escalationRepo.findById(id)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
         if (e.getDirectorDecision() == null)
-            throw new AppException("No director decision yet", HttpStatus.BAD_REQUEST);
+            throw new AppException("Director chưa ra quyết định cho vụ việc này", HttpStatus.BAD_REQUEST);
 
         String oldStatus = e.getStatus();
         e.setDecisionRationale(req.getImplementationNotes());

@@ -68,7 +68,7 @@ public class ConflictService {
     private UserAccount currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
-            .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
+            .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED));
     }
 
     private StaffMember currentStaff() {
@@ -174,13 +174,13 @@ public class ConflictService {
 
     public ConflictCaseDto detail(Long caseId) {
         var c = conflictRepo.findById(caseId)
-            .orElseThrow(() -> new AppException("Conflict case not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
         String role = currentRole();
         if ("PROJECT_MANAGER".equals(role)) {
             boolean related = assignmentRepo.findActiveByStaff(c.getStaff().getStaffId())
                 .stream().anyMatch(a -> a.getProject().getOwnerPm().getStaffId()
                     .equals(currentStaff().getStaffId()));
-            if (!related) throw new AppException("Access denied", HttpStatus.FORBIDDEN);
+            if (!related) throw new AppException("Bạn không có quyền truy cập nội dung này", HttpStatus.FORBIDDEN);
         }
         return toDto(c);
     }
@@ -188,7 +188,7 @@ public class ConflictService {
     @Transactional
     public void analyse(Long caseId) {
         var c = conflictRepo.findById(caseId)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
         if (!"DETECTED".equals(c.getStatus()))
             throw new AppException("Case chưa ở trạng thái DETECTED", HttpStatus.BAD_REQUEST);
         c.setStatus("ANALYSING");
@@ -213,7 +213,7 @@ public class ConflictService {
     @Transactional
     public void propose(Long caseId, ProposeResolutionRequest req) {
         var c = conflictRepo.findById(caseId)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
         if (!"ANALYSING".equals(c.getStatus()))
             throw new AppException("Case phải ở trạng thái ANALYSING để đề xuất phương án", HttpStatus.BAD_REQUEST);
 
@@ -235,7 +235,7 @@ public class ConflictService {
     @Transactional
     public void castVote(Long proposalId, CastVoteRequest req) {
         ResolutionProposal p = proposalRepo.findById(proposalId)
-            .orElseThrow(() -> new AppException("Proposal not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy phương án đề xuất", HttpStatus.NOT_FOUND));
         ConflictCase c = p.getConflictCase();
         if (Set.of("CLOSED", "RAISING").contains(c.getStatus())) {
             throw new AppException("Conflict đã kết thúc — không thể bầu thêm", HttpStatus.CONFLICT);
@@ -288,12 +288,12 @@ public class ConflictService {
     @Transactional
     public void respond(Long caseId, Long proposalId, RespondProposalRequest req) {
         var c = conflictRepo.findById(caseId)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
         if (Set.of("RAISING", "CLOSED").contains(c.getStatus()))
-            throw new AppException("Case has been escalated/closed, responses are locked", HttpStatus.CONFLICT);
+            throw new AppException("Vụ việc đã được trình lên hoặc đã đóng — không phản hồi được nữa", HttpStatus.CONFLICT);
 
         var p = proposalRepo.findById(proposalId)
-            .orElseThrow(() -> new AppException("Proposal not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy phương án đề xuất", HttpStatus.NOT_FOUND));
 
         p.setResponseStatus("Accept".equalsIgnoreCase(req.getAction()) ? "Accepted" : "Rejected");
         p.setRespondedBy(currentStaff());
@@ -307,9 +307,9 @@ public class ConflictService {
     @Transactional
     public void close(Long caseId, CloseConflictRequest req) {
         var c = conflictRepo.findById(caseId)
-            .orElseThrow(() -> new AppException("Not found", HttpStatus.NOT_FOUND));
+            .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
         if (!"RESOLVE".equalsIgnoreCase(req.getAction()) && !"ESCALATE".equalsIgnoreCase(req.getAction()))
-            throw new AppException("Invalid action", HttpStatus.BAD_REQUEST);
+            throw new AppException("Thao tác không hợp lệ", HttpStatus.BAD_REQUEST);
 
         String oldStatus = c.getStatus();
         String auditAction;

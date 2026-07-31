@@ -32,7 +32,7 @@ public class StaffSelfService {
     private Integer currentStaffId() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         var account = userRepo.findByUsernameAndDeletedFalse(username)
-                .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED));
         return account.getStaff().getStaffId();
     }
 

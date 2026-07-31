@@ -24,6 +24,21 @@ import lombok.NoArgsConstructor;
  * Work Item trên Azure DevOps (mô hình hybrid). Bảng mới `task` sẽ được
  * ddl-auto=update tạo khi khởi động; đặt tên cột tường minh (snake_case) cho
  * khớp quy ước schema hiện có.
+ *
+ * <p>Ý nghĩa nghiệp vụ: đơn vị công việc nhỏ nhất được giao cho một nhân viên.
+ * PM của dự án là người tạo task và giao việc; nhân viên nhận việc, làm, rồi
+ * nộp lại; TL/PM xác nhận hoàn thành.
+ *
+ * <p>Vòng đời (TaskWorkflowService, khớp chk_task_status):
+ * PENDING (vừa giao, chờ nhận) → RECEIVED (staff đã nhận) → SUBMITTED (staff
+ * báo xong) → FULFILLED khi được duyệt, hoặc quay về REQUESTING kèm
+ * {@link #reviewNote} khi bị trả lại để staff sửa và nộp lại. CANCELLED dành
+ * cho task bị huỷ.
+ *
+ * <p>Task nối với dự án (bắt buộc), và tuỳ chọn nối với {@link Milestone} và
+ * {@link ProjectScope} để biết công việc phục vụ mốc nào và nằm trong phạm vi
+ * nào. Task cũng có thể là đích của một {@link AllocationRequest} khi PM xin
+ * người cho đúng một đầu việc cụ thể.
  */
 @Entity
 @Table(name = "task")
@@ -42,11 +57,15 @@ public class Task {
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 
-    /** Staff được giao (tuỳ chọn). */
+    /**
+     * Staff được giao (tuỳ chọn). Null nghĩa là task đã lập nhưng chưa có
+     * người làm — PM thường xin nhân sự rồi mới gán vào đây.
+     */
     @ManyToOne
     @JoinColumn(name = "assigned_staff_id")
     private StaffMember assignedStaff;
 
+    /** Mốc bàn giao mà task này đóng góp vào (tuỳ chọn). */
     @ManyToOne
     @JoinColumn(name = "milestone_id")
     private Milestone milestone;
@@ -77,6 +96,7 @@ public class Task {
     @Column(name = "azure_sync_status", length = 30)
     private String azureSyncStatus;
 
+    /** Mức ưu tiên; mặc định MEDIUM khi PM không chọn. */
     @Column(name = "priority", nullable = false, length = 20)
     private String priority;
 
@@ -86,6 +106,10 @@ public class Task {
     @Column(name = "due_date")
     private LocalDate dueDate;
 
+    /**
+     * PM đã tạo task, lưu dạng id thô chứ không phải quan hệ @ManyToOne tới
+     * {@link StaffMember} như các khoá ngoại còn lại của entity này.
+     */
     @Column(name = "created_by_pm_id")
     private Integer createdByPmId;
 

@@ -239,7 +239,7 @@ public class ResourceRequirementService {
                 .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu tuyển dụng",
                         HttpStatus.NOT_FOUND));
         if (!"PENDING".equalsIgnoreCase(hr.getStatus())) {
-            throw new AppException("This request has already been decided.", HttpStatus.CONFLICT);
+            throw new AppException("Yêu cầu này đã được quyết định trước đó.", HttpStatus.CONFLICT);
         }
         String oldStatus = hr.getStatus();
         hr.setStatus(req.getDecision());

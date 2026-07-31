@@ -32,7 +32,7 @@ public class ResourceRequestService {
     private StaffMember currentStaff() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
-                .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED)).getStaff();
+                .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED)).getStaff();
     }
 
     public List<ResourceRequestDto> getRequests(String status) {

@@ -90,7 +90,7 @@ public class SkillRequestService {
 
         // at most one open request per skill
         if (requestRepo.existsOpenForStaffAndSkill(me.getStaffId(), skill.getSkillsetId())) {
-            throw new AppException("You already have a pending request for this skill.",
+            throw new AppException("Bạn đã có một yêu cầu đang chờ xử lý cho kỹ năng này.",
                     HttpStatus.CONFLICT);
         }
 
@@ -143,7 +143,7 @@ public class SkillRequestService {
         // của create(); đổi về chính kỹ năng cũ thì không tính là trùng.
         if (!skill.getSkillsetId().equals(r.getSkillset().getSkillsetId())
                 && requestRepo.existsOpenForStaffAndSkill(me.getStaffId(), skill.getSkillsetId())) {
-            throw new AppException("You already have a pending request for this skill.",
+            throw new AppException("Bạn đã có một yêu cầu đang chờ xử lý cho kỹ năng này.",
                     HttpStatus.CONFLICT);
         }
 
@@ -240,7 +240,7 @@ public class SkillRequestService {
             // target skill must still be an active dictionary entry
             if (!r.getSkillset().isActive()) {
                 throw new AppException(
-                        "This skill is not defined — add it first via Manage Skillset (UC-12).",
+                        "Kỹ năng này chưa có trong từ điển — hãy khai báo ở mục Quản lý kỹ năng trước.",
                         HttpStatus.BAD_REQUEST);
             }
 

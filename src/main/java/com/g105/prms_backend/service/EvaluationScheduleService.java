@@ -98,11 +98,11 @@ public class EvaluationScheduleService {
         }
         // BR-01 / AF-01: proposed date/time must be in the future
         if (!req.getProposedTime().isAfter(OffsetDateTime.now())) {
-            throw new AppException("Evaluation date must be in the future.", HttpStatus.BAD_REQUEST);
+            throw new AppException("Thời điểm đánh giá phải nằm trong tương lai.", HttpStatus.BAD_REQUEST);
         }
         // BR-02 / AF-02: at most one PENDING schedule per staff member
         if (scheduleRepo.existsPendingForStaff(staff.getStaffId())) {
-            throw new AppException("This staff member already has a pending evaluation schedule.",
+            throw new AppException("Nhân viên này đang có một lịch đánh giá chờ phản hồi.",
                     HttpStatus.CONFLICT);
         }
 
@@ -166,7 +166,7 @@ public class EvaluationScheduleService {
         }
         // BR-01 / AF-01: only a PENDING schedule may be accepted/declined
         if (!HrStatus.is(s.getStatus(), HrStatus.SCHEDULE_PENDING)) {
-            throw new AppException("This evaluation request is no longer available.",
+            throw new AppException("Lịch đánh giá này không còn hiệu lực.",
                     HttpStatus.CONFLICT);
         }
 
@@ -247,7 +247,7 @@ public class EvaluationScheduleService {
         }
         //the staff member must have accepted the schedule
         if (!HrStatus.is(s.getStatus(), HrStatus.SCHEDULE_ACCEPTED)) {
-            throw new AppException("The staff member has not yet accepted this evaluation schedule.",
+            throw new AppException("Nhân viên chưa xác nhận lịch đánh giá này.",
                     HttpStatus.CONFLICT);
         }
 

@@ -8,6 +8,12 @@ import org.springframework.data.repository.query.Param;
 
 import com.g105.prms_backend.model.entity.AllocationRequest;
 
+/**
+ * Truy vấn allocation request — yêu cầu xin nhân sự do PM tạo, TL chọn ứng viên,
+ * PM duyệt. Mọi truy vấn ở đây đều loại bản ghi đã xoá mềm (deleted = true).
+ * Trạng thái nghiệp vụ do service ghi: SUBMITTED, REVIEWED, ALLOCATED,
+ * CONFLICTED, CANCELLED — nên các query so sánh trạng thái đều bỏ qua hoa/thường.
+ */
 public interface AllocationRequestRepository extends JpaRepository<AllocationRequest, Long> {
 
     /** PM xem yêu cầu do mình tạo (SCR-47). */

@@ -6,6 +6,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.g105.prms_backend.model.entity.Task;
 
+/**
+ * Truy vấn task (công việc) do PM tạo trong dự án và giao cho nhân sự đã được
+ * phân bổ chính thức. Task xoá là xoá mềm nên mọi query đều lọc deleted = false.
+ * Riêng workflow nộp/duyệt task nằm ở TaskWorkflowRepository.
+ */
 public interface TaskRepository extends JpaRepository<Task, Long> {
 
     List<Task> findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(Long projectId);

@@ -5,6 +5,17 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Danh mục cách xử lý xung đột nguồn lực (giảm tỉ lệ phân bổ, đổi người, lùi
+ * lịch...). Map bảng `resolve_way`.
+ *
+ * <p>Khác các danh mục còn lại, bảng này KHÔNG chỉ do ADMIN nhập trước: khi
+ * một {@link ResolutionProposal} dùng loại phương án chưa có trong danh mục,
+ * ConflictService tự thêm bản ghi mới (code = tên loại phương án). Lý do là
+ * cột vote.resolve_way_id là NOT NULL trong schema gốc nên mỗi {@link Vote}
+ * bắt buộc phải trỏ tới một dòng ở đây, dù thiết kế hiện tại đã chuyển sang
+ * bỏ phiếu theo từng phương án cụ thể.
+ */
 @Entity
 @Table(name = "resolve_way")
 @Getter

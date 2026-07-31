@@ -4,6 +4,15 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Danh mục loại báo cáo (báo cáo tuần, báo cáo tiến độ dự án...), do ADMIN
+ * quản lý. Mỗi {@link Report} do TL/PM nộp lên đều phải chọn một loại ở đây,
+ * và người xem lọc danh sách báo cáo theo loại này.
+ *
+ * <p>Đây là bảng danh mục duy nhất trong nhóm báo cáo có sẵn trong schema gốc;
+ * bảng `report` chứa dữ liệu báo cáo thật là phần bổ sung sau.
+ * Ngừng dùng thì tắt {@link #active} thay vì xoá.
+ */
 @Entity
 @Table(name = "report_type")
 @Getter

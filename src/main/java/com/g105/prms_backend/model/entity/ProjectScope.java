@@ -26,6 +26,11 @@ import lombok.Setter;
  *
  * BR-01 (UC-22): mỗi scope item bắt buộc đánh dấu In-Scope hay Out-of-Scope
  * (cột `in_scope` NOT NULL).
+ *
+ * <p>Ý nghĩa nghiệp vụ: PM liệt kê rõ những hạng mục dự án CÓ làm và những
+ * hạng mục KHÔNG làm, để tránh tranh cãi phạm vi với khách hàng về sau. Mỗi
+ * {@link Task} có thể gắn tuỳ chọn vào một scope item của cùng dự án nhằm
+ * chứng minh công việc đang làm nằm trong phạm vi đã thống nhất.
  */
 @Entity
 @Table(name = "project_scope")
@@ -58,9 +63,19 @@ public class ProjectScope {
     @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
 
+    /**
+     * Tên ngắn của hạng mục. Là cột NOT NULL nhưng UI không cho nhập riêng,
+     * nên prePersist tự lấy 200 ký tự đầu của {@link #description}.
+     */
     @Column(name = "scope_name", nullable = false, length = 200)
     private String scopeName;
 
+    /**
+     * Cột NOT NULL kế thừa từ schema, chỉ được gán một lần lúc tạo bản ghi
+     * (IN_SCOPE / OUT_OF_SCOPE suy ra từ {@link #inScope}) và không có luồng
+     * nghiệp vụ nào đọc hay cập nhật lại. Cờ {@link #inScope} mới là nguồn
+     * thông tin thật sự.
+     */
     @Column(name = "status", nullable = false, length = 30)
     private String scopeStatus;
 

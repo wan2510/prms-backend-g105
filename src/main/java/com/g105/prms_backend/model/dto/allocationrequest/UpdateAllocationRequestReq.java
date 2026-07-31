@@ -16,6 +16,20 @@ import lombok.Data;
  *
  * `projectId` không sửa được: dự án quyết định PM nào sở hữu yêu cầu, đổi dự án
  * đồng nghĩa với tạo yêu cầu mới.
+ *
+ * <p>PROJECT_MANAGER gửi (FE → BE), ở bước sửa lại yêu cầu khi nó còn ở trạng
+ * thái SUBMITTED/PENDING — tức TL chưa gửi ứng viên nào lên. Khi yêu cầu đã sang
+ * REVIEWED thì đã có một người bị "giữ chỗ" theo đúng vị trí, khoảng thời gian
+ * và effort cũ, nên sửa các thông số đó sẽ làm quyết định của TL mất căn cứ; lúc
+ * này PM chỉ còn hai lựa chọn là duyệt hoặc từ chối.</p>
+ *
+ * <p>Cố tình KHÔNG có `projectId` (đổi dự án là đổi chủ sở hữu và đổi cả căn cứ
+ * kiểm tra trùng phân bổ) và KHÔNG có danh sách nhiều vị trí `lines`/`quantity`
+ * (một yêu cầu đã tách ra ứng với đúng một người, sửa nhiều vị trí một lúc sẽ
+ * không biết áp vào yêu cầu nào).</p>
+ *
+ * <p>Lưu ý khi bảo trì: hiện chưa có controller/service nào trong backend nhận
+ * DTO này, nên chưa xác định được endpoint thực tế.</p>
  */
 @Data
 public class UpdateAllocationRequestReq {
@@ -28,11 +42,18 @@ public class UpdateAllocationRequestReq {
 
     private Integer jobPositionId;
     private Integer jobLevelId;
+    /** Kỹ năng bắt buộc sau khi sửa; gửi lên là thay thế toàn bộ danh sách cũ
+     *  chứ không cộng thêm. */
     private List<Integer> skillIds;
 
+    /** Bắt buộc kể cả khi sửa: đây là một bản cập nhật đầy đủ, gửi thiếu sẽ làm
+     *  yêu cầu mất phần công suất cần dùng và không tính được tải của ứng viên. */
     @NotNull(message = "effortPercent là bắt buộc")
     private BigDecimal effortPercent;
 
+    /** Bắt buộc vì lý do tương tự: khoảng thời gian là căn cứ duy nhất để xác
+     *  định các phân bổ giao nhau, không được để yêu cầu rơi vào trạng thái
+     *  không có mốc ngày sau khi sửa. */
     @NotNull(message = "startDate là bắt buộc")
     private LocalDate startDate;
 

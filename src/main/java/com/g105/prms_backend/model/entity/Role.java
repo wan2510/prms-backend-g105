@@ -5,6 +5,17 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Vai trò người dùng — bảng danh mục quyết định toàn bộ phân quyền của hệ thống.
+ *
+ * <p>{@link #code} là giá trị mà Spring Security dùng: mỗi {@link UserAccount}
+ * trỏ tới đúng một Role, và code được nạp vào authority dạng "ROLE_" + code để
+ * các @PreAuthorize ở tầng controller kiểm tra. Vì vậy đổi code của một bản
+ * ghi ở đây đồng nghĩa với đổi quyền truy cập của mọi tài khoản mang vai trò đó.
+ *
+ * <p>Bảy vai trò của PRMS: ADMIN, DIRECTOR, HR, RESOURCE_MANAGER,
+ * PROJECT_MANAGER, TEAM_LEAD, STAFF.
+ */
 @Entity
 @Table(name = "role")
 @Getter

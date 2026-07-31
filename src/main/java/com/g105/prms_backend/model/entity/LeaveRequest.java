@@ -23,11 +23,24 @@ import lombok.Setter;
  * UC-07 (View List Leave Request), UC-08 (Change Status of Leave Request, RM),
  * UC-09 (Create Leave Request, Staff) — SCR-03/08, TDS entity "LeaveRecord".
  *
- * Lifecycle: PENDING → APPROVED | REJECTED (RM decision, UC-08)
+ * Lifecycle: PENDING → ACCEPTED | REJECTED (RM decision, UC-08)
  *            PENDING → CANCELLED (requesting staff, SCR-03).
  *
  * Approved leave is surfaced as a LeaveMarker on workload/dashboard views
  * (UC-08 step: system records the period as a marker; consumed by UC-23/UC-39).
+ *
+ * <p>Đơn xin nghỉ phép của nhân viên. STAFF tự tạo đơn; khi đơn còn PENDING thì
+ * chính người gửi được sửa hoặc huỷ, sau đó RESOURCE_MANAGER là vai trò ra
+ * quyết định (theo @PreAuthorize của LeaveRequestController).
+ *
+ * <p>LƯU Ý QUAN TRỌNG: trạng thái duyệt lưu trong DB là 'ACCEPTED', KHÔNG phải
+ * 'APPROVED' (ràng buộc chk_leave_status; xem hằng số LEAVE_* trong
+ * util/HrStatus, nơi LEAVE_APPROVED cố ý mang giá trị "ACCEPTED"). Nhãn hiển
+ * thị cho người dùng vẫn là "Đã duyệt".
+ *
+ * <p>Tác động sang nghiệp vụ khác: đơn được duyệt mà rơi vào khoảng thời gian
+ * nhân viên đang có phân bổ dự án sẽ khiến hệ thống tự sinh một
+ * {@link ConflictCase} loại LEAVE_CONFLICT để RM/DIRECTOR xử lý.
  */
 @Entity
 @Table(name = "leave_request")
@@ -61,6 +74,7 @@ public class LeaveRequest {
     @Column(name = "reason", length = 500)
     private String reason;
 
+    /** PENDING | ACCEPTED | REJECTED | CANCELLED (chk_leave_status). */
     @Column(name = "status", length = 30, nullable = false)
     private String status;
 
@@ -68,6 +82,7 @@ public class LeaveRequest {
     @Column(name = "reject_reason", length = 300)
     private String decisionReason;
 
+    /** RM đã ra quyết định; null khi đơn còn chờ hoặc bị nhân viên tự huỷ. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewer_id")
     private StaffMember decidedBy;

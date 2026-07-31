@@ -4,6 +4,15 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
+/**
+ * Body do HR gửi để chốt kết quả tuyển dụng của một yêu cầu đã được DIRECTOR duyệt.
+ *
+ * <p>Vị trí trong luồng: bước cuối của luồng tuyển dụng. Endpoint
+ * {@code PATCH /api/hiring-requirements/{id}/hr-status}, chỉ role HR gọi được,
+ * và chỉ áp dụng cho yêu cầu đang ở trạng thái APPROVED. Thực tế HR chỉ đặt
+ * được FULFILLED (đã tuyển đủ); các chuyển trạng thái khác thuộc luồng riêng
+ * (DIRECTOR quyết định APPROVED/REJECTED, RM thu hồi -> CANCELLED).</p>
+ */
 @Data
 public class HrStatusUpdateRequest {
     /**

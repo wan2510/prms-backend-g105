@@ -9,7 +9,14 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** SCR-29 / UC-21 — Milestone row. */
+/**
+ * SCR-29 / UC-21 — Milestone row.
+ *
+ * <p>DTO đầu ra mô tả một cột mốc trong kế hoạch dự án. Backend gửi cho client
+ * ở bước xem danh sách planning ({@code GET /api/pm/planning/milestones}) — PM
+ * xem dự án mình sở hữu, DIRECTOR xem read-only mọi dự án — và trả về sau khi
+ * tạo/cập nhật cột mốc ({@code POST}, {@code PUT /api/pm/planning/milestones}).
+ */
 @Getter
 @Setter
 @Builder
@@ -23,7 +30,12 @@ public class MilestoneDto {
     private LocalDate startDate;
     private LocalDate endDate;
     private String description;
-    /** PLANNED | IN_PROGRESS | COMPLETED | CANCELLED. */
+    /**
+     * Tiến độ cột mốc, nhận đúng một trong các giá trị mà service chấp nhận:
+     * PENDING | IN_PROGRESS | COMPLETED | DELAYED | CANCELLED. Cột mốc mới tạo
+     * luôn ở PENDING. CANCELLED được dùng thay cho việc xoá cột mốc, vì hệ thống
+     * cố ý không có endpoint xoá — lịch sử kế hoạch phải giữ lại để đối chiếu.
+     */
     private String status;
     private OffsetDateTime createdAt;
 }

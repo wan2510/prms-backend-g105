@@ -4,6 +4,19 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Danh mục kỹ năng/công nghệ (Java, React, SQL Server...). Map bảng
+ * `skill_set`, do ADMIN quản lý.
+ *
+ * <p>Là bản lề của việc ghép người với việc: hồ sơ nhân viên gắn nhiều kỹ năng
+ * (bảng phụ staff_member_skillset), yêu cầu xin nhân sự và yêu cầu tuyển dụng
+ * cũng liệt kê kỹ năng cần có, nhờ đó hệ thống lọc ra ứng viên phù hợp. Ngoài
+ * ra mỗi {@link SkillUpdateRequest} là đề nghị nâng mức thành thạo của nhân
+ * viên trên đúng một kỹ năng ở đây.
+ *
+ * <p>Ngừng dùng thì tắt {@link #active} thay vì xoá, để hồ sơ cũ không mất
+ * tham chiếu.
+ */
 @Entity
 @Table(name = "skill_set")
 @Getter
@@ -24,6 +37,8 @@ public class Skillset {
     private String name;
 
     // NEW (DB: skill_set.category nullable) - did not exist on old entity
+    // Nhóm kỹ năng (Backend, Frontend, Database...) dùng để gom nhóm khi hiển thị
+    // danh sách kỹ năng vốn rất dài.
     @Column(name = "category", length = 100)
     private String category;
 

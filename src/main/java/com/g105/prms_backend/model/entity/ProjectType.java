@@ -4,6 +4,15 @@ import java.time.OffsetDateTime;
 import jakarta.persistence.*;
 import lombok.*;
 
+/**
+ * Danh mục loại hình dự án (ví dụ Outsourcing, Product, Maintenance), do ADMIN
+ * quản lý. Dùng để phân nhóm dự án khi làm báo cáo và thống kê.
+ *
+ * <p>LƯU Ý: {@link Project} tham chiếu loại dự án bằng cột số nguyên
+ * project_type_id thô chứ không khai báo quan hệ @ManyToOne tới entity này,
+ * nên JPA không tự kiểm tra tính toàn vẹn — phần đó do service tự lo.
+ * Ngừng dùng thì tắt {@link #active} thay vì xoá.
+ */
 @Entity @Table(name = "project_type")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ProjectType {

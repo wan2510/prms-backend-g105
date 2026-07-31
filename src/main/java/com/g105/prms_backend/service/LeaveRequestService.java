@@ -86,7 +86,7 @@ public class LeaveRequestService {
 
         // end date on or after start date
         if (req.getEndDate().isBefore(req.getStartDate())) {
-            throw new AppException("End date must be on or after the start date.",
+            throw new AppException("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.",
                     HttpStatus.BAD_REQUEST);
         }
         // start date not in the past
@@ -96,7 +96,7 @@ public class LeaveRequestService {
         }
         // no overlap with own PENDING or APPROVED requests
         if (leaveRepo.existsOverlapping(me.getStaffId(), req.getStartDate(), req.getEndDate())) {
-            throw new AppException("You already have a leave request covering part of this period.",
+            throw new AppException("Bạn đã có đơn nghỉ phép trùng một phần khoảng thời gian này.",
                     HttpStatus.CONFLICT);
         }
 
@@ -131,7 +131,7 @@ public class LeaveRequestService {
         }
         // Cùng bộ rule với create() để đơn sửa không lọt qua khe hở nào.
         if (req.getEndDate().isBefore(req.getStartDate())) {
-            throw new AppException("End date must be on or after the start date.",
+            throw new AppException("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.",
                     HttpStatus.BAD_REQUEST);
         }
         if (req.getStartDate().isBefore(LocalDate.now())) {
@@ -141,7 +141,7 @@ public class LeaveRequestService {
         // Loại chính đơn đang sửa khỏi phép kiểm tra trùng, nếu không sẽ tự chặn mình.
         if (leaveRepo.existsOverlappingExcluding(me.getStaffId(), id,
                 req.getStartDate(), req.getEndDate())) {
-            throw new AppException("You already have a leave request covering part of this period.",
+            throw new AppException("Bạn đã có đơn nghỉ phép trùng một phần khoảng thời gian này.",
                     HttpStatus.CONFLICT);
         }
 
@@ -190,7 +190,7 @@ public class LeaveRequestService {
 
         //  AF-01: only PENDING may be decided
         if (!HrStatus.is(l.getStatus(), HrStatus.LEAVE_PENDING)) {
-            throw new AppException("This request has already been decided.", HttpStatus.CONFLICT);
+            throw new AppException("Yêu cầu này đã được quyết định trước đó.", HttpStatus.CONFLICT);
         }
         requireLeadsTeamOf(l);
 
