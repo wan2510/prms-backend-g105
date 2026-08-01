@@ -20,18 +20,20 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * UC-07 (View List Leave Request), UC-08 (Change Status of Leave Request, RM),
+ * UC-07 (View List Leave Request), UC-08 (Change Status of Leave Request),
  * UC-09 (Create Leave Request, Staff) — SCR-03/08, TDS entity "LeaveRecord".
  *
- * Lifecycle: PENDING → ACCEPTED | REJECTED (RM decision, UC-08)
+ * Lifecycle: PENDING → ACCEPTED | REJECTED (Team Lead decision, UC-08)
  *            PENDING → CANCELLED (requesting staff, SCR-03).
  *
  * Approved leave is surfaced as a LeaveMarker on workload/dashboard views
  * (UC-08 step: system records the period as a marker; consumed by UC-23/UC-39).
  *
  * <p>Đơn xin nghỉ phép của nhân viên. STAFF tự tạo đơn; khi đơn còn PENDING thì
- * chính người gửi được sửa hoặc huỷ, sau đó RESOURCE_MANAGER là vai trò ra
- * quyết định (theo @PreAuthorize của LeaveRequestController).
+ * chính người gửi được sửa hoặc huỷ, sau đó TEAM_LEAD của chính nhân viên đó là
+ * vai trò ra quyết định (theo @PreAuthorize của LeaveRequestController, kèm kiểm
+ * tra team ở LeaveRequestService). RESOURCE_MANAGER chỉ xem toàn trung tâm và có
+ * thể mở lại đơn đã quyết định để yêu cầu TL xem xét lại, chứ không tự duyệt.
  *
  * <p>LƯU Ý QUAN TRỌNG: trạng thái duyệt lưu trong DB là 'ACCEPTED', KHÔNG phải
  * 'APPROVED' (ràng buộc chk_leave_status; xem hằng số LEAVE_* trong

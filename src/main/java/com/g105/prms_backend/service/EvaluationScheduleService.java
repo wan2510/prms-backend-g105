@@ -184,7 +184,13 @@ public class EvaluationScheduleService {
                 && HrStatus.is(s.getSkillRequest().getStatus(), HrStatus.SKILL_REQ_SCHEDULED)) {
             SkillUpdateRequest linked = s.getSkillRequest();
             // Đếm SAU khi đã lưu lịch vừa DECLINED ở trên nên lần từ chối này được tính.
-            long declines = scheduleRepo.countDeclinedForSkillRequest(linked.getSkillRequestId());
+            long declines = scheduleRepo.findAll().stream()
+                    .filter(sc -> !sc.isDeleted()
+                            && sc.getSkillRequest() != null
+                            && Objects.equals(sc.getSkillRequest().getSkillRequestId(),
+                                    linked.getSkillRequestId())
+                            && HrStatus.is(sc.getStatus(), HrStatus.SCHEDULE_DECLINED))
+                    .count();
 
             if (declines >= MAX_DECLINES_PER_REQUEST) {
                 // Quá ngưỡng: đóng hẳn yêu cầu thay vì trả về hàng đợi cho TL lập lịch lại.

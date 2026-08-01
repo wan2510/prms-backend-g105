@@ -19,7 +19,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,28 +26,30 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * SCR-47/48/49 — Yêu cầu nguồn lực (allocation request). Map bảng
+ * — Yêu cầu nguồn lực (allocation request). Map bảng
  * `allocation_request` (chk_ar_status). Là entity mới, không đụng entity
  * Assignment sẵn có.
  *
- * <p>Ý nghĩa nghiệp vụ: một PM cần thêm người cho dự án của mình thì tạo ra
+ * <p>
+ * Ý nghĩa nghiệp vụ: một PM cần thêm người cho dự án của mình thì tạo ra
  * một bản ghi ở bảng này, mô tả "cần bao nhiêu người, ở vị trí/cấp bậc nào,
  * kỹ năng gì, trong khoảng thời gian nào, chiếm bao nhiêu phần trăm công
  * suất". Bản ghi là hồ sơ theo dõi cả cuộc thương lượng giữa PM và TEAM_LEAD,
  * chứ không phải kết quả cuối cùng — kết quả (người thực sự được gắn vào dự
  * án) nằm ở bảng `allocation` (entity {@link Assignment}).
  *
- * <p>Vòng đời (theo AllocationRequestService, khớp chk_ar_status):
+ * <p>
+ * Vòng đời (theo AllocationRequestService, khớp chk_ar_status):
  * <ul>
- *   <li>PM tạo → SUBMITTED. Khi còn SUBMITTED/PENDING thì PM vẫn sửa hoặc
- *       huỷ (CANCELLED) được.</li>
- *   <li>TL chọn ứng viên và gửi lại → REVIEWED. TL vẫn đổi được ứng viên
- *       khi bản ghi còn ở REVIEWED.</li>
- *   <li>PM duyệt → ALLOCATED: đây là lúc hệ thống thật sự sinh dòng
- *       allocation cho ứng viên và chạy kiểm tra over-allocation.</li>
- *   <li>PM từ chối → quay lại SUBMITTED (KHÔNG có trạng thái REJECTED riêng)
- *       để TL đề xuất người khác.</li>
- *   <li>TL báo không xếp được người → CONFLICTED, kèm {@link #conflictId}.</li>
+ * <li>PM tạo → SUBMITTED. Khi còn SUBMITTED/PENDING thì PM vẫn sửa hoặc
+ * huỷ (CANCELLED) được.</li>
+ * <li>TL chọn ứng viên và gửi lại → REVIEWED. TL vẫn đổi được ứng viên
+ * khi bản ghi còn ở REVIEWED.</li>
+ * <li>PM duyệt → ALLOCATED: đây là lúc hệ thống thật sự sinh dòng
+ * allocation cho ứng viên và chạy kiểm tra over-allocation.</li>
+ * <li>PM từ chối → quay lại SUBMITTED (KHÔNG có trạng thái REJECTED riêng)
+ * để TL đề xuất người khác.</li>
+ * <li>TL báo không xếp được người → CONFLICTED, kèm {@link #conflictId}.</li>
  * </ul>
  * PENDING và FULFILLED nằm trong ràng buộc CHECK của DB (dữ liệu cũ / bước
  * đóng yêu cầu) nhưng luồng hiện tại không tự sinh ra hai giá trị này.
@@ -107,9 +108,7 @@ public class AllocationRequest {
 
     /** Kỹ năng yêu cầu (tuỳ chọn). */
     @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(name = "allocation_request_skill",
-            joinColumns = @JoinColumn(name = "allocation_request_id"),
-            inverseJoinColumns = @JoinColumn(name = "skill_id"))
+    @JoinTable(name = "allocation_request_skill", joinColumns = @JoinColumn(name = "allocation_request_id"), inverseJoinColumns = @JoinColumn(name = "skill_id"))
     @Builder.Default
     private Set<Skillset> requiredSkills = new HashSet<>();
 
@@ -133,7 +132,10 @@ public class AllocationRequest {
     @Column(name = "end_date", nullable = false)
     private LocalDate endDate;
 
-    /** chk_ar_status: PENDING|SUBMITTED|REVIEWED|ALLOCATED|CONFLICTED|CANCELLED|FULFILLED */
+    /**
+     * chk_ar_status:
+     * PENDING|SUBMITTED|REVIEWED|ALLOCATED|CONFLICTED|CANCELLED|FULFILLED
+     */
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
@@ -148,7 +150,10 @@ public class AllocationRequest {
     @Column(name = "review_note", columnDefinition = "NVARCHAR(MAX)")
     private String reviewNote;
 
-    /** Trỏ tới conflict nếu TL raise (lưu id đơn giản, tránh phụ thuộc entity conflict). */
+    /**
+     * Trỏ tới conflict nếu TL raise (lưu id đơn giản, tránh phụ thuộc entity
+     * conflict).
+     */
     @Column(name = "conflict_id")
     private Long conflictId;
 
@@ -165,9 +170,12 @@ public class AllocationRequest {
     /** Yêu cầu mới luôn bắt đầu ở SUBMITTED, tức là đang chờ TL chọn ứng viên. */
     @PrePersist
     void onCreate() {
-        if (createdAt == null) createdAt = OffsetDateTime.now();
-        if (status == null) status = "SUBMITTED";
-        if (quantity == null) quantity = 1;
+        if (createdAt == null)
+            createdAt = OffsetDateTime.now();
+        if (status == null)
+            status = "SUBMITTED";
+        if (quantity == null)
+            quantity = 1;
     }
 
     @PreUpdate

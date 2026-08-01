@@ -1,7 +1,12 @@
 package com.g105.prms_backend.model.dto.task;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -73,6 +78,23 @@ public class UpdateTaskRequest {
         this.scopeId = scopeId;
         this.scopeIdPresent = true;
     }
+
+    /**
+     * Ngày bắt đầu mới; để trống nghĩa là giữ nguyên. Đổi ngày sẽ làm thay đổi số
+     * ngày công của task, kéo theo mức chiếm dụng mỗi ngày thay đổi theo.
+     */
+    private LocalDate startDate;
+
+    /** Hạn hoàn thành mới; để trống nghĩa là giữ nguyên. */
+    private LocalDate dueDate;
+
+    /**
+     * Số giờ kế hoạch mới; để trống nghĩa là giữ nguyên. Không thể xoá về null vì
+     * task đang hoạt động luôn phải có giờ kế hoạch.
+     */
+    @DecimalMin(value = "0.01", message = "Số giờ kế hoạch phải lớn hơn 0")
+    @DecimalMax(value = "9999.99", message = "Số giờ kế hoạch quá lớn")
+    private BigDecimal plannedHours;
 
     /** Nếu true → đẩy thay đổi title/status sang Azure work item đã liên kết. */
     private boolean syncToAzure;

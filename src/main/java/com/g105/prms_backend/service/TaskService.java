@@ -1,5 +1,6 @@
 package com.g105.prms_backend.service;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -43,6 +44,8 @@ public class TaskService {
     private final StaffMemberRepository staffRepo;
     private final CurrentUserService currentUser;
     private final AzureDevOpsClient azure;
+    private final WorkingDayService workingDayService;
+    private final EffortCalculationService effortCalc;
 
     // ── đọc ─────────────────────────────────────────────────────────────
 
@@ -96,6 +99,8 @@ public class TaskService {
     public TaskDto create(CreateTaskRequest req) {
         Project project = requireOwnedProject(req.getProjectId());
 
+        requireUsableSchedule(req.getStartDate(), req.getDueDate());
+
         Task task = Task.builder()
                 .project(project)
                 .milestone(resolveMilestone(req.getMilestoneId(), project))
@@ -103,6 +108,9 @@ public class TaskService {
                 .assignedStaff(resolveStaff(req.getAssignedStaffId(), project))
                 .title(req.getTitle())
                 .description(req.getDescription())
+                .startDate(req.getStartDate())
+                .dueDate(req.getDueDate())
+                .plannedHours(req.getPlannedHours())
                 .status(normalizeStatus(req.getStatus()))
                 .azureSyncStatus("NOT_SYNCED")
                 .deleted(false)
@@ -130,6 +138,20 @@ public class TaskService {
         if (req.isAssignedStaffIdPresent()) task.setAssignedStaff(resolveStaff(req.getAssignedStaffId(), task.getProject()));
         if (req.isMilestoneIdPresent()) task.setMilestone(resolveMilestone(req.getMilestoneId(), task.getProject()));
         if (req.isScopeIdPresent()) task.setScope(resolveScope(req.getScopeId(), task.getProject()));
+
+        // Ngày và giờ kế hoạch quyết định mức chiếm dụng nguồn lực của task, nên
+        // mọi thay đổi ở đây đều phải để lại một lịch dùng được: hạn không sớm hơn
+        // ngày bắt đầu và khoảng ngày phải chứa ít nhất một ngày công.
+        if (req.getStartDate() != null) task.setStartDate(req.getStartDate());
+        if (req.getDueDate() != null) task.setDueDate(req.getDueDate());
+        if (req.getPlannedHours() != null) task.setPlannedHours(req.getPlannedHours());
+        requireUsableSchedule(task.getStartDate(), task.getDueDate());
+        if (task.getPlannedHours() == null) {
+            throw new AppException(
+                    "Task phải có số giờ kế hoạch. Thiếu giá trị này thì hệ thống coi như task "
+                            + "không chiếm nguồn lực và sẽ báo nhân sự đang rảnh.",
+                    HttpStatus.BAD_REQUEST);
+        }
 
         if (req.isSyncToAzure() && task.getAzureWorkItemId() != null) {
             pushToAzureSafe(task, /* create */ false);
@@ -284,6 +306,31 @@ public class TaskService {
                 HttpStatus.BAD_REQUEST);
     }
 
+    /**
+     * Kiểm tra khoảng ngày của task có dùng được để tính effort không.
+     *
+     * <p>Hai trường hợp bị chặn: hạn hoàn thành sớm hơn ngày bắt đầu, và khoảng
+     * ngày không chứa ngày công nào (ví dụ task đặt trọn vào cuối tuần hoặc kỳ nghỉ
+     * lễ). Trường hợp thứ hai nếu để lọt sẽ khiến mẫu số bằng 0, effort ra 0% và
+     * task biến mất khỏi mọi phép tính tải mà không ai biết.
+     */
+    private void requireUsableSchedule(LocalDate startDate, LocalDate dueDate) {
+        if (startDate == null || dueDate == null) {
+            throw new AppException("Task phải có ngày bắt đầu và hạn hoàn thành", HttpStatus.BAD_REQUEST);
+        }
+        if (dueDate.isBefore(startDate)) {
+            throw new AppException(
+                    "Hạn hoàn thành (" + dueDate + ") không được sớm hơn ngày bắt đầu (" + startDate + ")",
+                    HttpStatus.BAD_REQUEST);
+        }
+        if (!workingDayService.hasWorkingDay(startDate, dueDate)) {
+            throw new AppException(
+                    "Khoảng từ " + startDate + " đến " + dueDate + " không có ngày làm việc nào "
+                            + "(chỉ gồm cuối tuần hoặc ngày lễ). Hãy chọn lại thời gian cho task.",
+                    HttpStatus.BAD_REQUEST);
+        }
+    }
+
     private Project requireOwnedProject(Long projectId) {
         Project project = projectRepo.findById(projectId)
                 .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
@@ -354,6 +401,13 @@ public class TaskService {
                 .milestoneName(t.getMilestone() != null ? t.getMilestone().getName() : null)
                 .scopeId(t.getScope() != null ? t.getScope().getScopeId() : null)
                 .scopeDescription(t.getScope() != null ? t.getScope().getDescription() : null)
+                .startDate(t.getStartDate())
+                .dueDate(t.getDueDate())
+                .plannedHours(t.getPlannedHours())
+                // Mức chiếm dụng được tính lại mỗi lần trả về, không lưu trong DB,
+                // nên luôn khớp với ngày và giờ kế hoạch hiện tại của task.
+                .effortPercent(effortCalc.forDisplay(
+                        effortCalc.effortPercentOf(t.getPlannedHours(), t.getStartDate(), t.getDueDate())))
                 .reviewNote(t.getReviewNote())
                 .azureWorkItemId(t.getAzureWorkItemId())
                 .azureSyncStatus(t.getAzureSyncStatus())

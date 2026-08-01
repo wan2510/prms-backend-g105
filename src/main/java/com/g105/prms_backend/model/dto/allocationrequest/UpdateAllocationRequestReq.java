@@ -28,8 +28,9 @@ import lombok.Data;
  * (một yêu cầu đã tách ra ứng với đúng một người, sửa nhiều vị trí một lúc sẽ
  * không biết áp vào yêu cầu nào).</p>
  *
- * <p>Lưu ý khi bảo trì: hiện chưa có controller/service nào trong backend nhận
- * DTO này, nên chưa xác định được endpoint thực tế.</p>
+ * <p>DTO này ĐÃ được sử dụng: {@code AllocationRequestController} có endpoint sửa
+ * yêu cầu nhận nó, xử lý ở {@code AllocationRequestService}. (Ghi chú cũ nói
+ * "chưa có controller/service nào nhận DTO này" là sai và đã được gỡ bỏ.)</p>
  */
 @Data
 public class UpdateAllocationRequestReq {

@@ -1,5 +1,10 @@
 package com.g105.prms_backend.model.dto.task;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -41,6 +46,31 @@ public class CreateTaskRequest {
 
     /** Nhân viên được giao; chỉ chọn được người đã được duyệt phân bổ vào đúng dự án này. */
     private Integer assignedStaffId;
+
+    /**
+     * Ngày bắt đầu làm task. Bắt buộc vì cùng với {@link #dueDate} nó xác định số
+     * ngày công dùng làm mẫu số khi quy giờ kế hoạch ra mức chiếm dụng mỗi ngày.
+     */
+    @NotNull(message = "Ngày bắt đầu là bắt buộc")
+    private LocalDate startDate;
+
+    /** Hạn hoàn thành; phải bằng hoặc sau ngày bắt đầu. */
+    @NotNull(message = "Hạn hoàn thành là bắt buộc")
+    private LocalDate dueDate;
+
+    /**
+     * Tổng số giờ kế hoạch để làm xong task này.
+     *
+     * <p>Bắt buộc, vì task thiếu giờ kế hoạch sẽ đóng góp 0% vào tải của nhân sự —
+     * bảng điều khiển báo người đó rảnh, xung đột không được phát hiện và toàn bộ
+     * việc hoạch định nguồn lực mất ý nghĩa.
+     *
+     * <p>Trần 9999,99 khớp với cột DECIMAL(6,2) trong CSDL.
+     */
+    @NotNull(message = "Số giờ kế hoạch là bắt buộc")
+    @DecimalMin(value = "0.01", message = "Số giờ kế hoạch phải lớn hơn 0")
+    @DecimalMax(value = "9999.99", message = "Số giờ kế hoạch quá lớn")
+    private BigDecimal plannedHours;
 
     /** Milestone (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
     private Long milestoneId;

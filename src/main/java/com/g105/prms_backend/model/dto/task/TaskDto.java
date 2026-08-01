@@ -1,5 +1,7 @@
 package com.g105.prms_backend.model.dto.task;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 import lombok.Builder;
@@ -42,6 +44,23 @@ public class TaskDto {
     /** Hạng mục phạm vi công việc mà task phục vụ; null nếu không gắn. */
     private Long scopeId;
     private String scopeDescription;
+    /** Ngày bắt đầu làm task. */
+    private LocalDate startDate;
+
+    /** Hạn hoàn thành task. */
+    private LocalDate dueDate;
+
+    /** Tổng số giờ kế hoạch của task. */
+    private BigDecimal plannedHours;
+
+    /**
+     * Mức chiếm dụng mỗi ngày công mà task này gây ra cho người được giao, tính
+     * từ giờ kế hoạch chia cho số ngày công rồi quy về ngày 8 giờ. Đây là giá trị
+     * TÍNH RA, không lưu trong CSDL, nên luôn khớp với ngày và giờ kế hoạch hiện
+     * tại. Có thể vượt 100% khi task đòi hỏi hơn 8 giờ mỗi ngày.
+     */
+    private BigDecimal effortPercent;
+
     /** Lý do PM từ chối (khi status = REQUESTING) — PM xem lại ở màn Task Management. */
     private String reviewNote;
     /** Id work item bên Azure DevOps; null khi task chỉ tồn tại trong PRMS. */

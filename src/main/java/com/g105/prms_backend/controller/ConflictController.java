@@ -1,8 +1,9 @@
 package com.g105.prms_backend.controller;
 
+import java.time.LocalDate;
 import java.util.List;
 
-
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,7 @@ import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
 import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
 import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.service.ConflictService;
 
 import jakarta.validation.Valid;
@@ -49,6 +51,32 @@ public class ConflictController {
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
     public ConflictCaseDto detail(@PathVariable Long id) { 
         return svc.detail(id); 
+    }
+
+    /**
+     * Dải tải theo thời gian của nhân sự bị ảnh hưởng — dữ liệu để màn xử lý
+     * xung đột vẽ các đoạn phân bổ và tô đúng khoảng bị vượt trần, thay vì chỉ
+     * hiện một con số tổng không cho biết quá tải ở đoạn nào.
+     *
+     * <p>Cùng nhóm quyền xem với GET /{id}: PM ngoài cuộc vẫn bị chặn ở service.
+     */
+    @GetMapping("/{id}/timeline")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
+    public StaffEffortTimelineDto timeline(
+            @PathVariable Long id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return svc.timeline(id, from, to);
+    }
+
+    /** Timeline của một nhân sự bất kỳ — dùng khi TL xem trước tải của ứng viên. */
+    @GetMapping("/timeline/staff/{staffId}")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
+    public StaffEffortTimelineDto staffTimeline(
+            @PathVariable Integer staffId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return svc.staffTimeline(staffId, from, to);
     }
 
     @PostMapping("/{id}/analyse")

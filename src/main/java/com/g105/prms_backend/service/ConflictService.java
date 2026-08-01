@@ -1,6 +1,7 @@
 package com.g105.prms_backend.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -25,6 +26,7 @@ import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
 import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
 import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.ConflictCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
@@ -58,6 +60,7 @@ public class ConflictService {
     private final HiringRequestRepository hiringRequestRepo;
     private final VoteRepository voteRepo;                 // SCR-36
     private final ResolveWayRepository resolveWayRepo;     // SCR-36
+    private final EffortCalculationService effortCalc;     // màn xử lý xung đột: dựng timeline
 
     @Value("${conflict.over-allocation-threshold:80}")
     private int overAllocationThreshold;
@@ -173,16 +176,78 @@ public class ConflictService {
     }
 
     public ConflictCaseDto detail(Long caseId) {
+        return toDto(readableCase(caseId));
+    }
+
+    /**
+     * Nạp một vụ việc kèm kiểm tra quyền đọc. Tách riêng để mọi endpoint đọc chi
+     * tiết (hồ sơ, timeline) dùng chung đúng một luật, tránh việc thêm endpoint
+     * mới lại quên chặn PM không liên quan.
+     */
+    private ConflictCase readableCase(Long caseId) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
-        String role = currentRole();
-        if ("PROJECT_MANAGER".equals(role)) {
+        if ("PROJECT_MANAGER".equals(currentRole())) {
             boolean related = assignmentRepo.findActiveByStaff(c.getStaff().getStaffId())
-                .stream().anyMatch(a -> a.getProject().getOwnerPm().getStaffId()
-                    .equals(currentStaff().getStaffId()));
+                .stream().anyMatch(a -> a.getProject() != null && a.getProject().getOwnerPm() != null
+                    && a.getProject().getOwnerPm().getStaffId().equals(currentStaff().getStaffId()));
             if (!related) throw new AppException("Bạn không có quyền truy cập nội dung này", HttpStatus.FORBIDDEN);
         }
-        return toDto(c);
+        return c;
+    }
+
+    // ── Timeline cho màn xử lý xung đột ─────────────────────────────────
+
+    /**
+     * Dải tải theo thời gian của nhân sự bị ảnh hưởng trong một vụ việc, để màn
+     * xử lý xung đột vẽ được các đoạn phân bổ thay vì chỉ hiện một con số tổng.
+     *
+     * <p>Con số {@code currentAllocationPercent} trong hồ sơ vụ việc là tổng dồn
+     * mọi phân bổ đang hiệu lực, nên nó nói "quá tải" mà không nói quá tải ở
+     * ĐOẠN NÀO. Timeline trả về từng đoạn thời gian kèm mức chiếm dụng trong
+     * đoạn đó, cùng hai danh sách đoạn vi phạm, nhờ vậy người xử lý nhìn ra ngay
+     * phải cắt bớt khoảng nào chứ không phải cắt cả phân bổ.
+     *
+     * @param from để trống thì lấy mặc định (xem {@link #defaultWindowFrom})
+     * @param to   để trống thì lấy {@code from} cộng 6 tháng
+     */
+    public StaffEffortTimelineDto timeline(Long caseId, LocalDate from, LocalDate to) {
+        ConflictCase c = readableCase(caseId);
+        LocalDate f = from != null ? from : defaultWindowFrom(c);
+        LocalDate t = to != null ? to : f.plusMonths(6);
+        if (t.isBefore(f)) {
+            throw new AppException("Khoảng thời gian không hợp lệ: ngày kết thúc trước ngày bắt đầu",
+                HttpStatus.BAD_REQUEST);
+        }
+        return effortCalc.timelineOf(c.getStaff(), f, t);
+    }
+
+    /**
+     * Timeline của một nhân sự bất kỳ, không gắn với vụ việc nào — dùng cho bảng
+     * chọn ứng viên của Team Lead và kho nguồn lực, nơi cần xem trước tải của
+     * người định chọn.
+     */
+    public StaffEffortTimelineDto staffTimeline(Integer staffId, LocalDate from, LocalDate to) {
+        StaffMember staff = staffRepo.findById(staffId)
+            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
+        LocalDate f = from != null ? from : LocalDate.now().minusMonths(1).withDayOfMonth(1);
+        LocalDate t = to != null ? to : f.plusMonths(6);
+        if (t.isBefore(f)) {
+            throw new AppException("Khoảng thời gian không hợp lệ: ngày kết thúc trước ngày bắt đầu",
+                HttpStatus.BAD_REQUEST);
+        }
+        return effortCalc.timelineOf(staff, f, t);
+    }
+
+    /**
+     * Mốc đầu cửa sổ mặc định: đầu tháng của thời điểm sớm hơn giữa "hôm nay" và
+     * "lúc phát hiện xung đột". Lấy cả quá khứ vì một vụ việc phát hiện từ tháng
+     * trước mà chỉ vẽ từ hôm nay thì đoạn gây ra nó đã nằm ngoài khung hình.
+     */
+    private LocalDate defaultWindowFrom(ConflictCase c) {
+        LocalDate today = LocalDate.now();
+        LocalDate detected = c.getDetectedAt() != null ? c.getDetectedAt().toLocalDate() : today;
+        return (detected.isBefore(today) ? detected : today).withDayOfMonth(1);
     }
 
     @Transactional

@@ -29,9 +29,6 @@ public class SecurityConfig {
     private final CustomUserDetailsService uds;
     private final JwtFilter jwtFilter;
 
-    // BUG-033: was hardcoded to "http://localhost:5173" with no way to configure a
-    // production origin. Now externalized, comma-separated, defaulting to the current
-    // dev value so local development behavior is unchanged.
     @Value("${app.cors.allowed-origins:http://localhost:5173}")
     private String allowedOrigins;
 
@@ -79,7 +76,7 @@ public class SecurityConfig {
     public CorsConfigurationSource corsSource() {
         CorsConfiguration cfg = new CorsConfiguration();
         cfg.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
-                .map(String::trim).filter(s -> !s.isEmpty()).toList()); 
+                .map(s -> s.trim()).filter(s -> !s.isEmpty()).toList()); 
         cfg.setAllowedMethods(List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS"));
         cfg.setAllowedHeaders(List.of("*")); 
         cfg.setAllowCredentials(true);

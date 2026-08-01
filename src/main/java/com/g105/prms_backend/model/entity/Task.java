@@ -1,5 +1,6 @@
 package com.g105.prms_backend.model.entity;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
@@ -105,6 +106,22 @@ public class Task {
 
     @Column(name = "due_date")
     private LocalDate dueDate;
+
+    /**
+     * Tổng số giờ kế hoạch để hoàn thành task này.
+     *
+     * <p>Đây là dữ liệu gốc để tính mức chiếm dụng nguồn lực: giờ kế hoạch được
+     * chia đều cho các ngày công trong khoảng [startDate, dueDate], rồi quy ra
+     * phần trăm của một ngày làm việc 8 giờ. Xem
+     * {@code EffortCalculationService#effortPercentOf}.
+     *
+     * <p>Cột để nullable ở tầng CSDL vì các task tạo trước khi có tính năng này
+     * chưa có số liệu, nhưng tầng nghiệp vụ BẮT BUỘC phải khai khi tạo hoặc sửa
+     * task. Task thiếu giờ kế hoạch sẽ đóng góp 0% vào tải của nhân sự, khiến
+     * bảng điều khiển báo người đó rảnh trong khi thực tế đang có việc.
+     */
+    @Column(name = "planned_hours", precision = 6, scale = 2)
+    private BigDecimal plannedHours;
 
     /**
      * PM đã tạo task, lưu dạng id thô chứ không phải quan hệ @ManyToOne tới

@@ -16,10 +16,13 @@ import lombok.Setter;
  * <p>DTO đầu vào cho bước cấp duyệt ra quyết định trên một đơn nghỉ phép đang
  * PENDING, qua endpoint {@code PATCH /api/leave-requests/{id}/decision}.
  *
- * <p>Ai gửi: người duyệt đơn nghỉ phép — trong code hiện tại endpoint được bảo
- * vệ bằng {@code @PreAuthorize("hasRole('RESOURCE_MANAGER')")}, tức chỉ RM gọi
- * được. Ai nhận: backend; chỉ đơn còn PENDING mới nhận quyết định, đơn đã quyết
- * định rồi sẽ bị từ chối với lỗi xung đột trạng thái.
+ * <p>Ai gửi: TEAM_LEAD quản lý nhân viên đứng đơn — endpoint được bảo vệ bằng
+ * {@code @PreAuthorize("hasRole('TEAM_LEAD')")} và service còn kiểm tra lần hai
+ * rằng người gọi đúng là TL của team nhân viên đó ({@code requireLeadsTeamOf}).
+ * RESOURCE_MANAGER KHÔNG ra quyết định trên đơn: RM chỉ xem toàn trung tâm và có
+ * thể mở lại đơn đã quyết định để yêu cầu xem xét lại. Ai nhận: backend; chỉ đơn
+ * còn PENDING mới nhận quyết định, đơn đã quyết định rồi sẽ bị từ chối với lỗi
+ * xung đột trạng thái.
  *
  * <p>Lưu ý ánh xạ trạng thái: giá trị {@code APPROVE} ở đây KHÔNG được lưu
  * nguyên vào DB — khi duyệt, trạng thái ghi xuống DB là {@code 'ACCEPTED'}

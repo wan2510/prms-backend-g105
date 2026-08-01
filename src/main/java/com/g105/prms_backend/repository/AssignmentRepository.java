@@ -90,6 +90,24 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Long> {
      *
      * @return số dòng allocation đã được đóng (0 nếu task không giữ phân bổ nào)
      */
+    /**
+     * Các phân bổ đang giữ chỗ năng lực của một nhân sự và giao nhau với khoảng
+     * [from, to] — đầu vào cho chuỗi Reserved Capacity.
+     *
+     * <p>Điều kiện allocation_request_id khác null là thứ phân biệt phân bổ CHÍNH
+     * THỨC (sinh ra từ yêu cầu nguồn lực đã được PM duyệt) với các dòng phân bổ do
+     * luồng khác tạo. Nhờ vậy mức giữ chỗ và khối lượng công việc theo task là hai
+     * chuỗi số độc lập, không bao giờ đếm trùng cùng một bản ghi.
+     */
+    @Query("SELECT a FROM Assignment a WHERE a.staff.staffId = :staffId "
+            + "AND a.deleted = false "
+            + "AND a.allocationRequestId IS NOT NULL "
+            + "AND UPPER(a.status) IN ('CONFIRMED', 'ACTIVE') "
+            + "AND a.startDate <= :to AND a.endDate >= :from")
+    List<Assignment> findReservationsByStaffInRange(@Param("staffId") Integer staffId,
+                                                    @Param("from") java.time.LocalDate from,
+                                                    @Param("to") java.time.LocalDate to);
+
     @Modifying(flushAutomatically = true)
     @Query(value = "UPDATE allocation SET status = N'COMPLETED', updated_at = SYSDATETIME() "
             + "WHERE task_id = :taskId AND is_deleted = 0 "
