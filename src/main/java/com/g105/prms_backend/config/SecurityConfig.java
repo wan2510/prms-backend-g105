@@ -1,7 +1,9 @@
 package com.g105.prms_backend.config;
 
+import java.util.Arrays;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -26,6 +28,9 @@ public class SecurityConfig {
 
     private final CustomUserDetailsService uds;
     private final JwtFilter jwtFilter;
+
+    @Value("${app.cors.allowed-origins:http://localhost:5173}")
+    private String allowedOrigins;
 
     public SecurityConfig(CustomUserDetailsService uds, JwtFilter jwtFilter) { 
         this.uds = uds; 
@@ -70,7 +75,8 @@ public class SecurityConfig {
     @Bean 
     public CorsConfigurationSource corsSource() {
         CorsConfiguration cfg = new CorsConfiguration();
-        cfg.setAllowedOrigins(List.of("http://localhost:5173")); 
+        cfg.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
+                .map(s -> s.trim()).filter(s -> !s.isEmpty()).toList()); 
         cfg.setAllowedMethods(List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS"));
         cfg.setAllowedHeaders(List.of("*")); 
         cfg.setAllowCredentials(true);

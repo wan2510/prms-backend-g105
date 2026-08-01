@@ -5,19 +5,22 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.g105.prms_backend.dto.resource.PaginatedResourceResponse;
-import com.g105.prms_backend.dto.resource.ResourceDetailDto;
-import com.g105.prms_backend.dto.resource.ResourceInventoryDto;
-import com.g105.prms_backend.dto.resource.UpdateResourceRequest;
-import com.g105.prms_backend.entity.StaffMember;
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.resource.PaginatedResourceResponse;
+import com.g105.prms_backend.model.dto.resource.ResourceDetailDto;
+import com.g105.prms_backend.model.dto.resource.ResourceInventoryDto;
+import com.g105.prms_backend.model.dto.resource.UpdateResourceRequest;
+import com.g105.prms_backend.model.entity.StaffMember;
 import com.g105.prms_backend.repository.AssignmentRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
+import com.g105.prms_backend.repository.TeamRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -29,6 +32,8 @@ public class ResourceInventoryService {
     private final StaffMemberRepository staffRepo;
     private final AssignmentRepository assignmentRepo;
     private final UserAccountRepository userRepo;
+    private final SkillsetRepository skillsetRepo;
+    private final TeamRepository teamRepo;
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-DD");
 
@@ -46,26 +51,28 @@ public class ResourceInventoryService {
             else if (allocVal > 0) calculatedStatus = "allocated";
             
             // Giả lập trạng thái nghỉ phép nếu trạng thái nhân sự trong DB là OnLeave
-            if ("OnLeave".equalsIgnoreCase(staff.getStatus())) {
+            if ("ON_LEAVE".equalsIgnoreCase(staff.getStatus())) {
                 calculatedStatus = "on_leave";
             }
 
             // Lấy email từ UserAccount liên kết
             String email = userRepo.findAll().stream()
                 .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
-                .map(com.g105.prms_backend.entity.UserAccount::getEmail)
+                .map(s -> s.getEmail())
                 .findFirst().orElse("");
 
-            // Danh sách kỹ năng mẫu (Hoặc kết nối từ bảng Staff_Skillset nếu có)
-            List<String> dummySkills = List.of("Java", "Spring Boot", "React", "SQL");
+            // Kỹ năng thật từ quan hệ staff_member_skillset (trước đây hardcode 4 skill giả)
+            List<String> realSkills = staff.getSkills().stream()
+                .map(s -> s.getName())
+                .collect(Collectors.toList());
 
             return ResourceInventoryDto.builder()
                 .id(staff.getStaffId())
                 .name(staff.getFullName())
                 .email(email)
                 .department(staff.getTeam() != null ? staff.getTeam().getTeamName() : "Chưa gán Team")
-                .level("Middle") // Default stub
-                .skills(dummySkills)
+                .level(staff.getJobLevel() != null ? staff.getJobLevel().getName() : "Chưa xác định")
+                .skills(realSkills)
                 .allocationPercent(allocVal)
                 .status(calculatedStatus)
                 .build();
@@ -81,6 +88,10 @@ public class ResourceInventoryService {
         }
         if (department != null && !department.isBlank()) {
             dtos = dtos.stream().filter(r -> r.getDepartment().equalsIgnoreCase(department)).collect(Collectors.toList());
+        }
+        // Lọc theo skill thật (trước đây không lọc được vì skill toàn bộ là dữ liệu giả giống nhau)
+        if (skill != null && !skill.isBlank()) {
+            dtos = dtos.stream().filter(r -> r.getSkills().stream().anyMatch(s -> s.equalsIgnoreCase(skill))).collect(Collectors.toList());
         }
 
         int total = dtos.size();
@@ -98,9 +109,9 @@ public class ResourceInventoryService {
                 .build();
     }
 
-    public ResourceDetailDto getResourceDetail(UUID id) {
+    public ResourceDetailDto getResourceDetail(Integer id) {
         StaffMember staff = staffRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
         BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
         int allocVal = (alloc != null) ? alloc.intValue() : 0;
@@ -109,7 +120,7 @@ public class ResourceInventoryService {
         
         String email = userRepo.findAll().stream()
                 .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
-                .map(com.g105.prms_backend.entity.UserAccount::getEmail)
+                .map(u -> u.getEmail())
                 .findFirst().orElse("");
 
         // Lấy danh sách phân công dự án thực tế hiện tại
@@ -124,24 +135,28 @@ public class ResourceInventoryService {
                         .build())
                 .collect(Collectors.toList());
 
+        List<String> realSkills = staff.getSkills().stream()
+            .map(s -> s.getName())
+            .collect(Collectors.toList());
+
         return ResourceDetailDto.builder()
                 .id(staff.getStaffId())
                 .name(staff.getFullName())
                 .email(email)
                 .department(staff.getTeam() != null ? staff.getTeam().getTeamName() : "Chưa gán")
-                .level("Middle")
+                .level(staff.getJobLevel() != null ? staff.getJobLevel().getName() : "Chưa xác định")
                 .allocationPercent(allocVal)
                 .status(calculatedStatus)
-                .skills(List.of("Java", "Spring Boot", "React"))
-                .note("Nhân sự có hiệu suất làm việc ổn định, nắm bắt nghiệp vụ nhanh.")
+                .skills(realSkills)
+                .note(null) // DB không có cột lưu ghi chú nhân sự — trước đây bị hardcode 1 câu giả cho mọi người
                 .currentAssignments(activeAssigns)
                 .build();
     }
 
     @Transactional
-    public void updateResource(UUID id, UpdateResourceRequest req) {
+    public void updateResource(Integer id, UpdateResourceRequest req) {
         StaffMember staff = staffRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân sự"));
+                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         
         // Cập nhật thông tin bổ sung (Có thể mở rộng ghi log hoặc lưu vào ResourceProfile)
         staff.setUpdatedAt(OffsetDateTime.now());
@@ -149,10 +164,15 @@ public class ResourceInventoryService {
     }
 
     public List<String> getSkills() {
-        return List.of("Java", "Spring Boot", "React", "Angular", "Flutter", "Python", "Golang", "AWS", "Docker");
+        return skillsetRepo.findByActiveTrueOrderByName().stream()
+            .map(s -> s.getName())
+            .collect(Collectors.toList());
     }
 
     public List<String> getDepartments() {
-        return List.of("Team Alpha", "Team Beta", "Phòng R&D", "Phòng Giải pháp Doanh nghiệp");
+        // getResources() phía trên: field department = staff.getTeam().getTeamName())
+        return teamRepo.findByDeletedFalseOrderByTeamName().stream()
+            .map(t -> t.getTeamName())
+            .collect(Collectors.toList());
     }
 }

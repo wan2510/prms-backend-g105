@@ -1,0 +1,158 @@
+package com.g105.prms_backend.service;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.project.CreateProjectRequest;
+import com.g105.prms_backend.model.dto.project.ProjectDto;
+import com.g105.prms_backend.model.dto.project.UpdateProjectRequest;
+import com.g105.prms_backend.model.entity.Project;
+import com.g105.prms_backend.repository.ProjectRepository;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * FT-21 / FT-29 — Project management cho PM. PM chỉ thao tác dự án mình sở hữu
+ * (owner_pm_id = current). Soft-delete theo Soft Deletion Policy (TDS).
+ */
+@Service
+@RequiredArgsConstructor
+public class ProjectService {
+
+    // Khớp DB chk_project_status: CREATED|PENDING|ACTIVE|DELAYED|CANCELLED|FULFILLED|REACTIVATED.
+    // "Hoàn thành" ánh xạ FULFILLED (DB không có COMPLETED).
+    private static final Set<String> VALID_STATUS = Set.of("ACTIVE", "FULFILLED", "CANCELLED");
+
+    private final ProjectRepository projectRepo;
+    private final CurrentUserService currentUser;
+    private final AzureDevOpsClient azureClient;
+
+    public List<ProjectDto> listMine() {
+        // SCR-27: Director xem read-only TOÀN BỘ dự án; PM chỉ thấy dự án mình sở hữu.
+        if (currentUser.hasRole("DIRECTOR")) {
+            return projectRepo.findByDeletedFalseOrderByCreatedAtDesc().stream()
+                    .map(this::toDto)
+                    .collect(Collectors.toList());
+        }
+        Integer me = currentUser.getStaff().getStaffId();
+        return projectRepo.findByOwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me).stream()
+                .map(this::toDto)
+                .collect(Collectors.toList());
+    }
+
+    public ProjectDto get(Long id) {
+        return toDto(requireOwned(id));
+    }
+
+    @Transactional
+    public ProjectDto create(CreateProjectRequest req) {
+        validateProjectDates(req.getStartDate(), req.getEndDate());
+        String azureKey = blankToNull(req.getAzureDevopsProjectId());
+        String azureNote = null;
+        // Mặc định BẬT tạo project Azure (createAzureProject null hoặc true); PM có thể bỏ chọn.
+        boolean wantAzure = req.getCreateAzureProject() == null
+                || Boolean.TRUE.equals(req.getCreateAzureProject());
+        if (azureKey == null && wantAzure && azureClient.isConfigured()) {
+            try {
+                azureKey = azureClient.createProject(req.getProjectName(), null);
+            } catch (Exception ex) {
+                // Azure lỗi (vd PAT sai/hết hạn) KHÔNG chặn việc tạo dự án PRMS.
+                azureNote = "Tạo project Azure thất bại: " + ex.getMessage()
+                        + " — dự án PRMS vẫn được tạo, có thể liên kết/tạo Azure lại sau.";
+            }
+        }
+        Project project = Project.builder()
+                .projectName(req.getProjectName())
+                .ownerPm(currentUser.getStaff())
+                .status(normalizeStatus(req.getStatus()))
+                .azureDevopsProjectId(azureKey)
+                .startDate(req.getStartDate())
+                .endDate(req.getEndDate())
+                .deleted(false)
+                .build();
+        ProjectDto dto = toDto(projectRepo.save(project));
+        dto.setAzureSyncNote(azureNote);
+        return dto;
+    }
+
+    @Transactional
+    public ProjectDto update(Long id, UpdateProjectRequest req) {
+        Project project = requireOwned(id);
+        java.time.LocalDate start = req.getStartDate() != null ? req.getStartDate() : project.getStartDate();
+        java.time.LocalDate end = req.getEndDate() != null ? req.getEndDate() : project.getEndDate();
+        validateProjectDates(start, end);
+        if (req.getProjectName() != null && !req.getProjectName().isBlank()) {
+            project.setProjectName(req.getProjectName());
+        }
+        if (req.getStatus() != null) {
+            project.setStatus(normalizeStatus(req.getStatus()));
+        }
+        if (req.getAzureDevopsProjectId() != null) {
+            project.setAzureDevopsProjectId(blankToNull(req.getAzureDevopsProjectId()));
+        }
+        if (req.getStartDate() != null) project.setStartDate(req.getStartDate());
+        if (req.getEndDate() != null) project.setEndDate(req.getEndDate());
+        return toDto(projectRepo.save(project));
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        Project project = requireOwned(id);
+        project.setDeleted(true);
+        projectRepo.save(project);
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────
+
+    private Project requireOwned(Long id) {
+        Project project = projectRepo.findById(id)
+                .filter(p -> !p.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
+        Integer me = currentUser.getStaff().getStaffId();
+        if (project.getOwnerPm() == null || !me.equals(project.getOwnerPm().getStaffId())) {
+            throw new AppException("Bạn không phải PM sở hữu dự án này", HttpStatus.FORBIDDEN);
+        }
+        return project;
+    }
+
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) return "ACTIVE";
+        String s = status.trim().toUpperCase();
+        if (!VALID_STATUS.contains(s)) {
+            throw new AppException("Trạng thái dự án không hợp lệ (ACTIVE/FULFILLED/CANCELLED)",
+                    HttpStatus.BAD_REQUEST);
+        }
+        return s;
+    }
+
+    private String blankToNull(String s) {
+        return (s == null || s.isBlank()) ? null : s.trim();
+    }
+
+    private void validateProjectDates(java.time.LocalDate start, java.time.LocalDate end) {
+        if (start != null && end != null && end.isBefore(start)) {
+            throw new AppException("Ngày kết thúc dự án phải lớn hơn hoặc bằng ngày bắt đầu", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private ProjectDto toDto(Project p) {
+        return ProjectDto.builder()
+                .projectId(p.getProjectId())
+                .projectName(p.getProjectName())
+                .status(p.getStatus())
+                .azureDevopsProjectId(p.getAzureDevopsProjectId())
+                .ownerPmId(p.getOwnerPm() != null ? p.getOwnerPm().getStaffId() : null)
+                .ownerPmName(p.getOwnerPm() != null ? p.getOwnerPm().getFullName() : null)
+                .startDate(p.getStartDate())
+                .endDate(p.getEndDate())
+                .createdAt(p.getCreatedAt())
+                .updatedAt(p.getUpdatedAt())
+                .build();
+    }
+}
