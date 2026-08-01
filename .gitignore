@@ -4,17 +4,14 @@ HELP.md
 # Build Output (Gradle / Maven / Node)
 # ==========================================
 .gradle/
+.gradle-user/
 build/
 **/build/
 **/target/
 **/node_modules/
 **/dist/
-gradlew
-gradlew.bat
 
-# Exceptions - chỉ giữ file properties của Gradle wrapper
-!gradle/wrapper/gradle-wrapper.properties
-
+# Gradle wrapper: gradlew, gradlew.bat va gradle-wrapper.jar 
 # Source build outputs
 !**/src/main/**/build/
 !**/src/test/**/build/
