@@ -1,8 +1,8 @@
 package com.g105.prms_backend.service;
 
-import com.g105.prms_backend.dto.admin.AdminDashboardStatsDto;
-import com.g105.prms_backend.dto.admin.AuditLogDto;
-import com.g105.prms_backend.entity.AuditLog;
+import com.g105.prms_backend.model.dto.admin.AdminDashboardStatsDto;
+import com.g105.prms_backend.model.dto.admin.AuditLogDto;
+import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -43,7 +43,7 @@ public class AdminDashboardService {
     private AuditLogDto toDto(AuditLog a) {
         return AuditLogDto.builder()
             .auditId(a.getAuditId())
-            .actorUserId(a.getActorUserId())
+            .actorUserId(a.getActorAccount() != null ? a.getActorAccount().getUserId() : null)
             .entityType(a.getEntityType())
             .entityId(a.getEntityId())
             .action(a.getAction())

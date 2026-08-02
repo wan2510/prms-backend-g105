@@ -1,0 +1,52 @@
+package com.g105.prms_backend.model.dto.allocation;
+
+import java.util.List;
+
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Một hàng của biểu đồ timeline nguồn lực: một nhân sự kèm các thanh phân bổ
+ * của người đó (BE → FE, chỉ đọc).
+ *
+ * <p>RESOURCE_MANAGER nhận DTO này ở bước lập kế hoạch/rà soát tải: nhìn theo
+ * trục thời gian để thấy ai đang bị chồng nhiều dự án, ai còn trống, trước khi
+ * quyết định điều chuyển hay đề xuất giải pháp cho một conflict case.</p>
+ *
+ * <p>Endpoint: {@code GET /api/allocations/timeline} (yêu cầu quyền
+ * RESOURCE_MANAGER).</p>
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class AllocationTimelineDto {
+    private Integer staffId;
+    private String staffName;
+    /** Tổng % công suất đang bị chiếm của nhân sự này, cộng sẵn ở BE để FE tô
+     *  màu cảnh báo khi vượt 100% mà không phải tự cộng lại các thanh. */
+    private int totalUtilization;
+    /** Các thanh phân bổ đang hiệu lực, mỗi thanh là một dự án trong một khoảng
+     *  thời gian — phần chồng nhau giữa các thanh chính là chỗ sinh xung đột. */
+    private List<AssignmentBar> assignments;
+
+    /** Một thanh trên timeline: nhân sự này chiếm bao nhiêu % ở một dự án, từ
+     *  ngày nào đến ngày nào. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class AssignmentBar {
+        private Long assignmentId;
+        private Long projectId;
+        private String projectName;
+        private int allocationPercent;
+        /** Ngày đã định dạng sẵn yyyy-MM-dd (chuỗi rỗng nếu chưa có) để FE vẽ
+         *  thanh trực tiếp. */
+        private String startDate;
+        private String endDate;
+    }
+}

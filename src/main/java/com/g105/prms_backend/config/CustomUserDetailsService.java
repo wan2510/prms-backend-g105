@@ -13,36 +13,32 @@ import com.g105.prms_backend.repository.UserAccountRepository;
 
 @Service
 public class CustomUserDetailsService implements UserDetailsService {
-    
+
     private final UserAccountRepository repo;
-    
-    public CustomUserDetailsService(UserAccountRepository repo) { 
-        this.repo = repo; 
+
+    public CustomUserDetailsService(UserAccountRepository repo) {
+        this.repo = repo;
     }
-    
+
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         var u = repo.findByUsernameAndDeletedFalse(username)
             .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
-        
-        // Lấy role dạng PascalCase từ DB (Ví dụ: "ResourceManager", "ProjectManager")
-        String dbRole = u.getRole(); 
-        
-        // ── CHUẨN HÓA ROLE SANG ĐỊNH DẠNG UPPER_SNAKE_CASE CỦA SPRING SECURITY ──
-        String normalizedRole = switch (dbRole) {
-            case "Admin"           -> "ADMIN";
-            case "Director"        -> "DIRECTOR";
-            case "ResourceManager" -> "RESOURCE_MANAGER";
-            case "ProjectManager"  -> "PROJECT_MANAGER";
-            case "TeamLead"        -> "TEAM_LEAD";
-            case "StaffMember"     -> "STAFF_MEMBER";
-            default                -> dbRole.toUpperCase(); // Phòng hờ các role khác
-        };
+
+        // DB-SYNC: role is now a dictionary FK (account.role_id -> role.code) instead of a
+        // free string; role.code is stored directly in the FE-facing format (ADMIN, HR, ...),
+        // so no PascalCase<->UPPER_SNAKE translation is needed anymore.
+        String normalizedRole = u.getRole().getCode().toUpperCase();
+
+        // account.status DB values: ACTIVE / LOCKED / DISABLED / PENDING_ACTIVATION
+        boolean locked = "LOCKED".equals(u.getStatus());
+        boolean enabled = "ACTIVE".equals(u.getStatus()) || locked;
 
         return User.withUsername(u.getUsername())
             .password(u.getPasswordHash())
-            // Nạp quyền đã chuẩn hóa (Ví dụ: ROLE_RESOURCE_MANAGER) vào hệ thống
             .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + normalizedRole)))
+            .disabled(!enabled)
+            .accountLocked(locked)
             .build();
     }
 }
