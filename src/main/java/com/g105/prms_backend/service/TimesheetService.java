@@ -17,7 +17,7 @@ import com.g105.prms_backend.model.dto.timesheet.TimesheetDecisionRequest;
 import com.g105.prms_backend.model.dto.timesheet.TimesheetDto;
 import com.g105.prms_backend.model.dto.timesheet.TimesheetProjectOptionDto;
 import com.g105.prms_backend.model.entity.Project;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Timesheet;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
@@ -64,7 +64,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetDto create(CreateTimesheetRequest req) {
-        StaffMember staff = currentUser.getStaff();
+        Staff staff = currentUser.getStaff();
 
         Project project = projectRepo.findById(req.getProjectId())
                 .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
@@ -128,7 +128,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetDto decide(Long id, String scope, TimesheetDecisionRequest req) {
-        StaffMember reviewer = currentUser.getStaff();
+        Staff reviewer = currentUser.getStaff();
         Timesheet ts = timesheetRepo.findById(id)
                 .filter(t -> !t.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy timesheet", HttpStatus.NOT_FOUND));

@@ -33,10 +33,10 @@ import com.g105.prms_backend.model.entity.ImportBatch;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.Role;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.Team;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Department;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.ImportBatchRepository;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
@@ -89,7 +89,7 @@ public class StaffImportExportService {
         OffsetDateTime fromTs = from.atStartOfDay().atOffset(OffsetDateTime.now().getOffset());
         OffsetDateTime toTs = to.plusDays(1).atStartOfDay().atOffset(OffsetDateTime.now().getOffset());
 
-        List<UserAccount> accounts = userRepo.findCreatedBetween(fromTs, toTs);
+        List<Account> accounts = userRepo.findCreatedBetween(fromTs, toTs);
         // AF-01: no matching staff → no file
         if (accounts.isEmpty()) {
             throw new AppException("No new staff accounts found for the selected period.",
@@ -99,8 +99,8 @@ public class StaffImportExportService {
         String[] header = {"Employee Code", "Full Name", "Username", "Email",
                 "Job Level", "Job Position", "Account Status"};
         List<String[]> rows = new ArrayList<>();
-        for (UserAccount a : accounts) {
-            StaffMember s = a.getStaff();
+        for (Account a : accounts) {
+            Staff s = a.getStaff();
             rows.add(new String[]{
                     s != null ? nullSafe(s.getEmployeeCode()) : "",
                     s != null ? nullSafe(s.getFullName()) : "",
@@ -281,9 +281,9 @@ public class StaffImportExportService {
                         .findFirst()
                         .orElseThrow(() -> new RowException(
                                 "Unknown value — check dictionary spelling (job_level: " + levelName + ")"));
-        Set<Skillset> skills = new LinkedHashSet<>();
+        Set<SkillSet> skills = new LinkedHashSet<>();
         if (!skillNames.isBlank()) {
-            List<Skillset> activeSkills = skillsetRepo.findByActiveTrueOrderByName();
+            List<SkillSet> activeSkills = skillsetRepo.findByActiveTrueOrderByName();
             for (String raw : skillNames.split(";")) {
                 String name = raw.trim();
                 if (name.isEmpty()) {
@@ -296,7 +296,7 @@ public class StaffImportExportService {
                                 "Unknown value — check dictionary spelling (skill: " + name + ")")));
             }
         }
-        Team team = null;
+        Department team = null;
         if (!teamName.isBlank()) {
             team = teamRepo.findByDeletedFalseOrderByTeamName().stream()
                     .filter(t -> t.getTeamName().equalsIgnoreCase(teamName))
@@ -305,10 +305,10 @@ public class StaffImportExportService {
         }
 
         // Existing employee code → update; otherwise create (UC-14 step 4/6)
-        Optional<StaffMember> existing = staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code);
+        Optional<Staff> existing = staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code);
 
         // email must not belong to a different staff member's account
-        Optional<UserAccount> emailOwner = userRepo.findByEmailAndDeletedFalse(email);
+        Optional<Account> emailOwner = userRepo.findByEmailAndDeletedFalse(email);
         if (emailOwner.isPresent()) {
             Integer ownerStaffId = emailOwner.get().getStaff() != null
                 ? emailOwner.get().getStaff().getStaffId() : null;
@@ -324,7 +324,7 @@ public class StaffImportExportService {
         }
 
         if (existing.isPresent()) {
-            StaffMember s = existing.get();
+            Staff s = existing.get();
             s.setFullName(fullName);
             s.setPhone(phone.isBlank() ? s.getPhone() : phone);
             s.setContractType(normalizeContract(contract));
@@ -345,7 +345,7 @@ public class StaffImportExportService {
             s.setUpdatedAt(OffsetDateTime.now());
             staffRepo.save(s);
 
-            UserAccount account = userRepo.findByStaff_StaffIdAndDeletedFalse(s.getStaffId()).orElse(null);
+            Account account = userRepo.findByStaff_StaffIdAndDeletedFalse(s.getStaffId()).orElse(null);
             if (account != null && !account.getEmail().equalsIgnoreCase(email)) {
                 account.setEmail(email);
                 account.setUpdatedAt(OffsetDateTime.now());
@@ -359,7 +359,7 @@ public class StaffImportExportService {
             throw new RowException("Username đã tồn tại: " + user);
         }
 
-        StaffMember s = StaffMember.builder()
+        Staff s = Staff.builder()
                 .employeeCode(code)
                 .fullName(fullName)
                 .phone(phone.isBlank() ? null : phone)
@@ -375,7 +375,7 @@ public class StaffImportExportService {
 
         Role staffRole = roleRepo.findByCode("STAFF")
                 .orElseThrow(() -> new RowException("Vai trò STAFF chưa được cấu hình"));
-        userRepo.save(UserAccount.builder()
+        userRepo.save(Account.builder()
                 .staff(s)
                 .username(user)
                 .email(email)

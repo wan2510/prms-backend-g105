@@ -24,7 +24,7 @@ public class UpdateResourceRequest {
     /** Bắt buộc: cấp bậc là căn cứ để RM so người với yêu cầu nhân sự, không cho gửi rỗng. */
     @NotBlank(message = "Level không được để trống")
     private String level;
-    /** Tương ứng tên Team hiển thị ở màn hình tồn kho. */
+    /** Tương ứng tên Department hiển thị ở màn hình tồn kho. */
     private String department;
     /** Danh sách kỹ năng theo TÊN, không phải id. */
     private List<String> skills;

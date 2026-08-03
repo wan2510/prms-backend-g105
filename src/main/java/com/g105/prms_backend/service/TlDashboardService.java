@@ -14,7 +14,7 @@ import com.g105.prms_backend.repository.StaffMemberRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * SCR-23 — Team Lead dashboard. Số liệu tính live theo team TL phụ trách,
+ * SCR-23 — Department Lead dashboard. Số liệu tính live theo team TL phụ trách,
  * KHÔNG hardcode.
  */
 @Service

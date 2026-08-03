@@ -72,7 +72,7 @@ public class CreateTaskRequest {
     @DecimalMax(value = "9999.99", message = "Số giờ kế hoạch quá lớn")
     private BigDecimal plannedHours;
 
-    /** Milestone (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
+    /** ProjectMilestone (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
     private Long milestoneId;
 
     /** Scope item (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */

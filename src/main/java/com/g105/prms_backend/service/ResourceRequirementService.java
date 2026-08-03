@@ -17,7 +17,7 @@ import com.g105.prms_backend.model.dto.requirement.HiringRequestDto;
 import com.g105.prms_backend.model.dto.requirement.HrStatusUpdateRequest;
 import com.g105.prms_backend.model.entity.HiringRequest;
 import com.g105.prms_backend.model.entity.JobLevel;
-import com.g105.prms_backend.model.entity.Skillset;
+import com.g105.prms_backend.model.entity.SkillSet;
 import com.g105.prms_backend.repository.HiringRequestRepository;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
@@ -55,10 +55,10 @@ public class ResourceRequirementService {
                 .orElseThrow(() -> new AppException("Không tìm thấy vị trí công việc",
                         HttpStatus.NOT_FOUND));
 
-        // UC-49 BR-01: at least one required Skillset, matched by name against the
+        // UC-49 BR-01: at least one required SkillSet, matched by name against the
         // active dictionary (FE sends skillName/level/quantity — contract preserved).
         var activeSkills = skillsetRepo.findByActiveTrueOrderByName();
-        Set<Skillset> skills = new HashSet<>();
+        Set<SkillSet> skills = new HashSet<>();
         for (var s : req.getSkills()) {
             skills.add(activeSkills.stream()
                     .filter(k -> k.getName().equalsIgnoreCase(s.getSkillName().trim()))
@@ -129,7 +129,7 @@ public class ResourceRequirementService {
 
         // UC-49 BR-01: vẫn phải có ít nhất 1 kỹ năng và kỹ năng phải có trong từ điển.
         var activeSkills = skillsetRepo.findByActiveTrueOrderByName();
-        Set<Skillset> skills = new HashSet<>();
+        Set<SkillSet> skills = new HashSet<>();
         for (var s : req.getSkills()) {
             skills.add(activeSkills.stream()
                     .filter(k -> k.getName().equalsIgnoreCase(s.getSkillName().trim()))
@@ -194,7 +194,7 @@ public class ResourceRequirementService {
                 .jobPositionName(hr.getJobPosition() != null ? hr.getJobPosition().getName() : null)
                 .jobLevelName(hr.getJobLevel() != null ? hr.getJobLevel().getName() : null)
                 .requiredSkillNames(hr.getRequiredSkills() != null
-                        ? hr.getRequiredSkills().stream().map(Skillset::getName)
+                        ? hr.getRequiredSkills().stream().map(SkillSet::getName)
                                 .collect(Collectors.toList())
                         : List.of())
                 .quantity(hr.getQuantity())

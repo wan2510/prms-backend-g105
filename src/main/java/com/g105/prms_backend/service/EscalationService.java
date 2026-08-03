@@ -15,10 +15,10 @@ import com.g105.prms_backend.model.dto.escalation.DirectorDecisionRequest;
 import com.g105.prms_backend.model.dto.escalation.EscalationDto;
 import com.g105.prms_backend.model.dto.escalation.ImplementRequest;
 import com.g105.prms_backend.model.entity.AuditLog;
-import com.g105.prms_backend.model.entity.ConflictCase;
+import com.g105.prms_backend.model.entity.Conflict;
 import com.g105.prms_backend.model.entity.EscalationCase;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
@@ -39,13 +39,13 @@ public class EscalationService {
     private final UserAccountRepository userRepo;
     private final AuditLogRepository auditLogRepo;
 
-    private UserAccount currentAccount() {
+    private Account currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
             .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED));
     }
 
-    private StaffMember currentStaff() {
+    private Staff currentStaff() {
         return currentAccount().getStaff();
     }
 
@@ -67,7 +67,7 @@ public class EscalationService {
     }
 
     private EscalationDto toDto(EscalationCase e) {
-        ConflictCase c = e.getConflictCase();
+        Conflict c = e.getConflictCase();
         return EscalationDto.builder()
             .escalationId(e.getEscalationCaseId())
             .conflictCaseId(c.getConflictCaseId())
@@ -122,7 +122,7 @@ public class EscalationService {
                 "Director đã ra quyết định — không sửa được nội dung escalation nữa (GBR-05)",
                 HttpStatus.CONFLICT);
         }
-        StaffMember me = currentStaff();
+        Staff me = currentStaff();
         if (e.getCreatedByRm() == null
                 || !e.getCreatedByRm().getStaffId().equals(me.getStaffId())) {
             throw new AppException("Bạn chỉ sửa được escalation do chính mình gửi",

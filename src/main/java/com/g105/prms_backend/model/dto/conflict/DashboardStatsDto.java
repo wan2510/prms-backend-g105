@@ -28,6 +28,6 @@ public class DashboardStatsDto {
 
     // ── Bổ sung Giai đoạn 4 ──
     private long pendingRequestsCount;        // Resource request (hiring_request) đang PENDING
-    private long activeAllocationPlansCount;  // Assignment đang hiệu lực (Active/Confirmed)
+    private long activeAllocationPlansCount;  // Allocation đang hiệu lực (Active/Confirmed)
     private long hiringWaitingCount;          // Hiring request chờ HR xử lý (APPROVED/INPROGRESS)
 }

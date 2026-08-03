@@ -13,9 +13,9 @@ import com.g105.prms_backend.model.dto.staffself.MyAssignmentDto;
 import com.g105.prms_backend.model.dto.team.TeamProjectOptionDto;
 import com.g105.prms_backend.model.dto.team.TlAssignRequest;
 import com.g105.prms_backend.model.dto.team.TlTeamMemberDto;
-import com.g105.prms_backend.model.entity.Assignment;
+import com.g105.prms_backend.model.entity.Allocation;
 import com.g105.prms_backend.model.entity.Project;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
@@ -23,9 +23,9 @@ import com.g105.prms_backend.repository.StaffMemberRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * FT-13/33 — Team Lead quản lý team & gán thành viên vào dự án.
+ * FT-13/33 — Department Lead quản lý team & gán thành viên vào dự án.
  * Theo PRD (Actor Definitions), Teamlead "reviews and assigns ... for their
- * team". Gán = tạo Assignment thật + phát hiện over-allocation (GBR-01), tuỳ
+ * team". Gán = tạo Allocation thật + phát hiện over-allocation (GBR-01), tuỳ
  * chọn tạo work item ghi nhận trên Azure DevOps.
  */
 @Service
@@ -117,11 +117,11 @@ public class TlTeamService {
         if (req.getEndDate().isBefore(req.getStartDate())) {
             throw new AppException("Ngày kết thúc phải >= ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
-        StaffMember staff = requireTeamMember(req.getStaffId());
+        Staff staff = requireTeamMember(req.getStaffId());
         Project project = projectRepo.findById(req.getProjectId())
                 .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
 
-        Assignment a = Assignment.builder()
+        Allocation a = Allocation.builder()
                 .staff(staff)
                 .project(project)
                 .allocationPercent(BigDecimal.valueOf(req.getAllocationPercent()))
@@ -154,7 +154,7 @@ public class TlTeamService {
 
     @Transactional
     public void removeAssignment(Long assignmentId) {
-        Assignment a = assignmentRepo.findById(assignmentId)
+        Allocation a = assignmentRepo.findById(assignmentId)
                 .filter(x -> !x.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy phân công", HttpStatus.NOT_FOUND));
         if (a.getStaff() == null) {
@@ -169,9 +169,9 @@ public class TlTeamService {
 
     // ── helpers ─────────────────────────────────────────────────────────
 
-    private StaffMember requireTeamMember(Integer staffId) {
+    private Staff requireTeamMember(Integer staffId) {
         Integer me = currentUser.getStaff().getStaffId();
-        StaffMember staff = staffRepo.findById(staffId)
+        Staff staff = staffRepo.findById(staffId)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         if (staff.getTeam() == null || staff.getTeam().getTeamLead() == null

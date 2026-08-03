@@ -18,7 +18,7 @@ public class AuditLogDto {
     Long           auditId;
     /** Người thực hiện hành động (tài khoản đăng nhập lúc đó), không phải người bị tác động. */
     Integer        actorUserId;
-    /** Tên loại đối tượng bị tác động, ví dụ "AllocationRequest", "UserAccount". */
+    /** Tên loại đối tượng bị tác động, ví dụ "AllocationRequest", "Account". */
     String         entityType;
     /** Khoá chính của đối tượng, lưu dạng chuỗi vì mỗi bảng một kiểu id khác nhau. */
     String         entityId;

@@ -23,7 +23,7 @@ import lombok.Setter;
 /**
  * Phân bổ nhân sự thực tế: một nhân viên tham gia một dự án với một tỉ lệ công
  * suất trong một khoảng thời gian. Map bảng `allocation` (tên class là
- * Assignment nhưng bảng vẫn giữ tên allocation theo schema gốc).
+ * Allocation nhưng bảng vẫn giữ tên allocation theo schema gốc).
  *
  * <p>Đây là bảng "sự thật" về workload: mọi phép tính nhân viên đang bận bao
  * nhiêu phần trăm, có bị over-allocation hay không, kho nguồn lực còn ai rảnh,
@@ -48,7 +48,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Assignment {
+public class Allocation {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "allocation_id")
@@ -57,7 +57,7 @@ public class Assignment {
     /** Nhân viên được phân bổ; một người có thể có nhiều dòng cùng lúc ở nhiều dự án. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "staff_id", nullable = false)
-    private StaffMember staff;
+    private Staff staff;
 
     /** Dự án nhận người. */
     @ManyToOne(fetch = FetchType.LAZY)

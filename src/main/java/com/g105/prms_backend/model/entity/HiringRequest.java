@@ -49,12 +49,12 @@ public class HiringRequest {
     /** RM lập yêu cầu; cũng là người duy nhất được huỷ khi còn PENDING. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "requested_by_rm_id", nullable = false)
-    private StaffMember requestedByRm;
+    private Staff requestedByRm;
 
     /** DIRECTOR ra quyết định; null khi yêu cầu chưa được xét hoặc bị RM huỷ. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_by_director_id")
-    private StaffMember approvedByDirector;
+    private Staff approvedByDirector;
 
     /** Vị trí cần tuyển — bắt buộc vì đây là thứ HR dùng để mở tin tuyển dụng. */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -66,13 +66,13 @@ public class HiringRequest {
     @JoinColumn(name = "job_level_id")
     private JobLevel jobLevel;
 
-    // UC-49 BR-01: the request must reference at least one Skillset. Maps the
+    // UC-49 BR-01: the request must reference at least one SkillSet. Maps the
     // pre-existing `hiring_request_skill` table that was documented in the class
     // comment above as intentionally unmapped — now required by the UCS.
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "hiring_request_skill", joinColumns = @JoinColumn(name = "hiring_request_id"), inverseJoinColumns = @JoinColumn(name = "skill_id"))
     @Builder.Default
-    private java.util.Set<Skillset> requiredSkills = new java.util.HashSet<>();
+    private java.util.Set<SkillSet> requiredSkills = new java.util.HashSet<>();
 
     /** Số người cần tuyển cho vị trí này. */
     @Column(name = "quantity", nullable = false)

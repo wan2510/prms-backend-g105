@@ -25,7 +25,7 @@ public class ResourceInventoryDto {
     private Integer id;
     private String name;
     private String email;
-    /** Thực chất là tên Team của nhân sự; nếu chưa gán team thì trả "Chưa gán Team". */
+    /** Thực chất là tên Department của nhân sự; nếu chưa gán team thì trả "Chưa gán Department". */
     private String department;
     /** Vị trí công việc — hiện service chưa điền giá trị nào, FE nhận về null. */
     private String position;

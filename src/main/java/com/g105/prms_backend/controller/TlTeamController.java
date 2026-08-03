@@ -22,7 +22,7 @@ import com.g105.prms_backend.service.TlTeamService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-/** FT-13/33 — Team Lead: quản lý team & gán thành viên vào dự án. */
+/** FT-13/33 — Department Lead: quản lý team & gán thành viên vào dự án. */
 @RestController
 @RequestMapping("/api/tl/team")
 @RequiredArgsConstructor

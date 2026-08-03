@@ -22,12 +22,12 @@ import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.TeamLeadOptionDto;
 import com.g105.prms_backend.model.dto.allocationrequest.UpdateAllocationRequestReq;
 import com.g105.prms_backend.model.entity.AllocationRequest;
-import com.g105.prms_backend.model.entity.Assignment;
+import com.g105.prms_backend.model.entity.Allocation;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.Project;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Task;
 import com.g105.prms_backend.repository.AllocationRequestRepository;
 import com.g105.prms_backend.repository.AssignmentRepository;
@@ -116,8 +116,8 @@ public class AllocationRequestService {
         // để TL không bao giờ nhận được một yêu cầu lệch timeline.
         validateWindow(req.getStartDate(), req.getEndDate(), project, task);
 
-        Set<Skillset> defaultSkills = resolveSkills(req.getSkillIds());
-        StaffMember defaultTl = resolveTeamLead(req.getAssignedTlStaffId());
+        Set<SkillSet> defaultSkills = resolveSkills(req.getSkillIds());
+        Staff defaultTl = resolveTeamLead(req.getAssignedTlStaffId());
 
         // Chuẩn hoá về danh sách "dòng nhu cầu". API cũ (1 vị trí) vẫn chạy nguyên vẹn:
         // nếu FE không gửi `lines` thì dựng 1 dòng từ các trường cấp cao.
@@ -140,9 +140,9 @@ public class AllocationRequestService {
                     ? jobPositionRepo.findById(line.getJobPositionId()).orElse(null) : null;
             JobLevel jobLevel = line.getJobLevelId() != null
                     ? jobLevelRepo.findById(line.getJobLevelId()).orElse(null) : null;
-            Set<Skillset> skillPool = (line.getSkillIds() != null && !line.getSkillIds().isEmpty())
+            Set<SkillSet> skillPool = (line.getSkillIds() != null && !line.getSkillIds().isEmpty())
                     ? resolveSkills(line.getSkillIds()) : defaultSkills;
-            StaffMember tl = line.getAssignedTlStaffId() != null
+            Staff tl = line.getAssignedTlStaffId() != null
                     ? resolveTeamLead(line.getAssignedTlStaffId()) : defaultTl;
 
             BigDecimal effort = line.getEffortPercent() != null
@@ -290,7 +290,7 @@ public class AllocationRequestService {
      * thay vì chọn xong mới bị chặn.
      */
     public List<CandidateWorkloadDto> candidatesForTl(Long id) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         AllocationRequest ar = getActive(id);
         requireAssignedTl(ar, tl);
         return staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
@@ -305,7 +305,7 @@ public class AllocationRequestService {
     public List<CandidateWorkloadDto> candidateWorkloadForPm(Long id) {
         AllocationRequest ar = getActive(id);
         requireOwnerPm(ar);
-        StaffMember candidate = ar.getRequestedStaff();
+        Staff candidate = ar.getRequestedStaff();
         if (candidate == null) {
             return List.of();
         }
@@ -319,7 +319,7 @@ public class AllocationRequestService {
      */
     @Transactional
     public AllocationRequestDto confirm(Long id, ConfirmAllocationReq req) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         AllocationRequest ar = getActive(id);
         // Chỉ TL được PM chỉ định mới chọn được người cho yêu cầu này.
         requireAssignedTl(ar, tl);
@@ -329,7 +329,7 @@ public class AllocationRequestService {
                     "Chỉ gửi được ứng viên cho yêu cầu đang chờ xử lý (hiện tại: " + label(st) + ")",
                     HttpStatus.CONFLICT);
         }
-        StaffMember candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
+        Staff candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
 
         String old = ar.getStatus();
         ar.setRequestedStaff(candidate);
@@ -348,7 +348,7 @@ public class AllocationRequestService {
      */
     @Transactional
     public AllocationRequestDto changeCandidate(Long id, ConfirmAllocationReq req) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         AllocationRequest ar = getActive(id);
         requireAssignedTl(ar, tl);
 
@@ -359,12 +359,12 @@ public class AllocationRequestService {
                     HttpStatus.CONFLICT);
         }
 
-        StaffMember previous = ar.getRequestedStaff();
+        Staff previous = ar.getRequestedStaff();
         if (previous != null && previous.getStaffId().equals(req.getCandidateStaffId())) {
             throw new AppException("Ứng viên mới trùng với ứng viên đã gửi", HttpStatus.BAD_REQUEST);
         }
 
-        StaffMember candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
+        Staff candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
 
         ar.setRequestedStaff(candidate);
         ar.setReviewedByTl(tl);
@@ -381,7 +381,7 @@ public class AllocationRequestService {
      * (changeCandidate): đúng team, chưa bị gửi cho yêu cầu khác cùng dự án, và
      * còn đủ công suất trong khoảng thời gian của yêu cầu.
      */
-    private StaffMember resolveCandidate(AllocationRequest ar, StaffMember tl, Integer candidateStaffId) {
+    private Staff resolveCandidate(AllocationRequest ar, Staff tl, Integer candidateStaffId) {
         // Ứng viên phải là nhân sự role STAFF thuộc team TL (loại TL & role khác).
         boolean valid = staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
                 .anyMatch(s -> s.getStaffId().equals(candidateStaffId));
@@ -389,7 +389,7 @@ public class AllocationRequestService {
             throw new AppException("Ứng viên phải là nhân viên (role STAFF) thuộc team bạn phụ trách",
                     HttpStatus.FORBIDDEN);
         }
-        StaffMember candidate = staffRepo.findById(candidateStaffId)
+        Staff candidate = staffRepo.findById(candidateStaffId)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
 
         // Không gửi trùng 1 người cho 2 yêu cầu còn hiệu lực của cùng dự án
@@ -434,7 +434,7 @@ public class AllocationRequestService {
                     "Chỉ duyệt được yêu cầu TL đã gửi ứng viên (hiện tại: " + label(st) + ")",
                     HttpStatus.CONFLICT);
         }
-        StaffMember candidate = ar.getRequestedStaff();
+        Staff candidate = ar.getRequestedStaff();
         if (candidate == null) {
             throw new AppException("Yêu cầu chưa có ứng viên do TL đề xuất", HttpStatus.CONFLICT);
         }
@@ -456,7 +456,7 @@ public class AllocationRequestService {
         // REVIEWED — TL chọn được nhưng không ai duyệt nổi.)
         String overWarning = capacityWarning(candidate, ar);
 
-        // Sinh 1 dòng allocation (CONFIRMED). Native INSERT vì entity Assignment
+        // Sinh 1 dòng allocation (CONFIRMED). Native INSERT vì entity Allocation
         // không map task_id/allocation_request_id.
         Long taskId = ar.getTask() != null ? ar.getTask().getTaskId() : null;
         if (taskId != null) {
@@ -537,7 +537,7 @@ public class AllocationRequestService {
 
     @Transactional
     public AllocationRequestDto raiseConflict(Long id, RaiseConflictReq req) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         AllocationRequest ar = getActive(id);
         requireAssignedTl(ar, tl);
         String st = up(ar.getStatus());
@@ -555,8 +555,8 @@ public class AllocationRequestService {
     // ── helpers ─────────────────────────────────────────────────────────
 
     /** Đổi danh sách id kỹ năng thành entity; id không tồn tại thì bỏ qua. */
-    private Set<Skillset> resolveSkills(List<Integer> ids) {
-        Set<Skillset> out = new HashSet<>();
+    private Set<SkillSet> resolveSkills(List<Integer> ids) {
+        Set<SkillSet> out = new HashSet<>();
         if (ids != null) {
             for (Integer sid : ids) {
                 if (sid != null) {
@@ -571,7 +571,7 @@ public class AllocationRequestService {
      * "TL phụ trách" mà PM chỉ định. null = không chỉ định (mọi TL đều thấy).
      * Id phải thuộc danh sách tài khoản role TEAM_LEAD, tránh gán nhầm nhân sự khác.
      */
-    private StaffMember resolveTeamLead(Integer staffId) {
+    private Staff resolveTeamLead(Integer staffId) {
         if (staffId == null) {
             return null;
         }
@@ -584,7 +584,7 @@ public class AllocationRequestService {
     }
 
     /** TL đang đăng nhập có quyền xử lý yêu cầu này không (null = chưa chỉ định → ai cũng được). */
-    private void requireAssignedTl(AllocationRequest ar, StaffMember tl) {
+    private void requireAssignedTl(AllocationRequest ar, Staff tl) {
         if (ar.getReviewedByTl() != null
                 && !ar.getReviewedByTl().getStaffId().equals(tl.getStaffId())) {
             throw new AppException(
@@ -626,14 +626,14 @@ public class AllocationRequestService {
      * Ngoài allocation chính thức, còn liệt kê các yêu cầu đang "giữ chỗ" người này
      * (TL đã gửi, PM chưa duyệt) — đó chính là nguồn xung đột hay gặp nhất.
      */
-    private CandidateWorkloadDto workloadOf(StaffMember s, AllocationRequest ar) {
+    private CandidateWorkloadDto workloadOf(Staff s, AllocationRequest ar) {
         BigDecimal effort = ar.getEffortPercent() != null ? ar.getEffortPercent() : BigDecimal.ZERO;
 
         List<CandidateWorkloadDto.BusyItem> busy = new ArrayList<>();
         BigDecimal used = BigDecimal.ZERO;
         boolean sameProjectOverlap = false;
 
-        for (Assignment a : activeAllocationsOf(s.getStaffId())) {
+        for (Allocation a : activeAllocationsOf(s.getStaffId())) {
             if (!overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate())) {
                 continue;
             }
@@ -708,7 +708,7 @@ public class AllocationRequestService {
     }
 
     /** Allocation đang tính vào công suất của 1 nhân sự (Confirmed/Active, chưa xoá). */
-    private List<Assignment> activeAllocationsOf(Integer staffId) {
+    private List<Allocation> activeAllocationsOf(Integer staffId) {
         return assignmentRepo.findAllByStaffOrderByStartDateDesc(staffId).stream()
                 .filter(a -> a.getStatus() != null && ACTIVE_ALLOCATION.contains(a.getStatus().toLowerCase()))
                 .collect(Collectors.toList());
@@ -728,7 +728,7 @@ public class AllocationRequestService {
      *
      * @return câu cảnh báo, hoặc null nếu còn đủ công suất.
      */
-    private String capacityWarning(StaffMember candidate, AllocationRequest ar) {
+    private String capacityWarning(Staff candidate, AllocationRequest ar) {
         BigDecimal effort = ar.getEffortPercent() != null ? ar.getEffortPercent() : BigDecimal.ZERO;
         BigDecimal used = activeAllocationsOf(candidate.getStaffId()).stream()
                 .filter(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()))
@@ -782,7 +782,7 @@ public class AllocationRequestService {
     }
 
     /** Audit cho việc đổi ứng viên — khoá JSON là "candidate" thay vì "status". */
-    private void auditCandidateChange(AllocationRequest ar, StaffMember from, StaffMember to) {
+    private void auditCandidateChange(AllocationRequest ar, Staff from, Staff to) {
         try {
             auditService.log(currentUser.getAccount(), "AllocationRequest", ar.getId(),
                     "CHANGE_CANDIDATE",
@@ -859,10 +859,10 @@ public class AllocationRequestService {
                 .jobLevelId(a.getJobLevel() != null ? a.getJobLevel().getJobLevelId() : null)
                 .jobLevelName(a.getJobLevel() != null ? a.getJobLevel().getName() : null)
                 .requiredSkillIds(a.getRequiredSkills() != null
-                        ? a.getRequiredSkills().stream().map(Skillset::getSkillsetId).collect(Collectors.toList())
+                        ? a.getRequiredSkills().stream().map(SkillSet::getSkillsetId).collect(Collectors.toList())
                         : List.of())
                 .requiredSkillNames(a.getRequiredSkills() != null
-                        ? a.getRequiredSkills().stream().map(Skillset::getName).collect(Collectors.toList())
+                        ? a.getRequiredSkills().stream().map(SkillSet::getName).collect(Collectors.toList())
                         : List.of())
                 .quantity(a.getQuantity())
                 .effortPercent(a.getEffortPercent())

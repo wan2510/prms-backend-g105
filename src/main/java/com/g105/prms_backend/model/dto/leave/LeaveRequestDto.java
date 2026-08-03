@@ -32,7 +32,7 @@ public class LeaveRequestDto {
     private Long id;
     private Integer staffId;
     private String staffName;
-    /** Team của người xin nghỉ; null khi nhân viên chưa được xếp vào team nào. */
+    /** Department của người xin nghỉ; null khi nhân viên chưa được xếp vào team nào. */
     private String teamName;
 
     private String type;

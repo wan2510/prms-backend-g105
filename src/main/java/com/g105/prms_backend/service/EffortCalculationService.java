@@ -14,8 +14,8 @@ import org.springframework.stereotype.Service;
 import com.g105.prms_backend.model.dto.effort.EffortInterval;
 import com.g105.prms_backend.model.dto.effort.EffortSegmentDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
-import com.g105.prms_backend.model.entity.Assignment;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Allocation;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Task;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.TaskRepository;
@@ -44,7 +44,7 @@ import lombok.RequiredArgsConstructor;
  * <ul>
  *   <li><b>Reserved Capacity</b> — phần năng lực Project Manager đã giữ chỗ qua
  *       luồng yêu cầu nguồn lực và đã được duyệt. Trả lời câu hỏi "còn nhận thêm
- *       dự án được không", và là căn cứ để chặn khi Team Lead chọn ứng viên.</li>
+ *       dự án được không", và là căn cứ để chặn khi Department Lead chọn ứng viên.</li>
  *   <li><b>Planned Effort</b> — khối lượng công việc thực sự đã lập kế hoạch, tính
  *       từ giờ kế hoạch của các task. Trả lời câu hỏi "người này đang bận bao
  *       nhiêu", và là con số đúng cho chỉ số mức sử dụng nguồn lực.</li>
@@ -148,7 +148,7 @@ public class EffortCalculationService {
      */
     public List<EffortInterval> reservationIntervals(Integer staffId, LocalDate from, LocalDate to) {
         List<EffortInterval> out = new ArrayList<>();
-        for (Assignment a : assignmentRepo.findReservationsByStaffInRange(staffId, from, to)) {
+        for (Allocation a : assignmentRepo.findReservationsByStaffInRange(staffId, from, to)) {
             BigDecimal rate = a.getAllocationPercent();
             if (rate == null || rate.signum() <= 0) {
                 continue;
@@ -240,7 +240,7 @@ public class EffortCalculationService {
      * mức giữ chỗ không vượt 100%, thì tổng khối lượng cũng không thể vượt 100%.
      * Mọi tình trạng quá tải thực đều buộc phải lộ ra ở một trong hai loại trên.
      */
-    public StaffEffortTimelineDto timelineOf(StaffMember staff, LocalDate from, LocalDate to) {
+    public StaffEffortTimelineDto timelineOf(Staff staff, LocalDate from, LocalDate to) {
         Integer staffId = staff.getStaffId();
         List<EffortInterval> reserved = reservationIntervals(staffId, from, to);
         List<EffortInterval> planned = plannedWorkIntervals(staffId, from, to);

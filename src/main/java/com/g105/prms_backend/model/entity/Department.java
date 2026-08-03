@@ -6,7 +6,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 /**
- * Team (phòng ban) — nhóm nhân sự do một TEAM_LEAD phụ trách. Map bảng
+ * Department (phòng ban) — nhóm nhân sự do một TEAM_LEAD phụ trách. Map bảng
  * `department`, nên trong code cùng một khái niệm khi thì gọi là team khi thì
  * gọi là department.
  *
@@ -24,7 +24,7 @@ import lombok.*;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Team {
+public class Department {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "department_id")
@@ -41,7 +41,7 @@ public class Team {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "leader_staff_id")
-    private StaffMember teamLead;
+    private Staff teamLead;
 
     @Column(name = "description", length = 500)
     private String description;

@@ -54,7 +54,7 @@ public class Project {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_pm_id", nullable = false)
-    private StaffMember ownerPm;
+    private Staff ownerPm;
 
     /** ACTIVE | FULFILLED | CANCELLED. */
     @Column(name = "status", nullable = false, length = 30)

@@ -10,7 +10,7 @@ import com.g105.prms_backend.service.TlDashboardService;
 
 import lombok.RequiredArgsConstructor;
 
-/** SCR-23 — Team Lead dashboard. */
+/** SCR-23 — Department Lead dashboard. */
 @RestController
 @RequestMapping("/api/tl/dashboard")
 @RequiredArgsConstructor

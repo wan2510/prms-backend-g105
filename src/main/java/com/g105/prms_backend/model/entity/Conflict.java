@@ -45,7 +45,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class ConflictCase {
+public class Conflict {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "conflict_id")
@@ -54,7 +54,7 @@ public class ConflictCase {
     /** Nhân viên bị ảnh hưởng — xung đột luôn quy về một người cụ thể. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "affected_staff_id", nullable = false)
-    private StaffMember staff;
+    private Staff staff;
 
     /**
      * OVER_ALLOCATION | SCHEDULE_OVERLAP | SKILL_MISMATCH | LEAVE_CONFLICT |

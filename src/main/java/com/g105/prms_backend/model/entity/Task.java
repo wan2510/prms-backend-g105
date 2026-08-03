@@ -36,7 +36,7 @@ import lombok.NoArgsConstructor;
  * {@link #reviewNote} khi bị trả lại để staff sửa và nộp lại. CANCELLED dành
  * cho task bị huỷ.
  *
- * <p>Task nối với dự án (bắt buộc), và tuỳ chọn nối với {@link Milestone} và
+ * <p>Task nối với dự án (bắt buộc), và tuỳ chọn nối với {@link ProjectMilestone} và
  * {@link ProjectScope} để biết công việc phục vụ mốc nào và nằm trong phạm vi
  * nào. Task cũng có thể là đích của một {@link AllocationRequest} khi PM xin
  * người cho đúng một đầu việc cụ thể.
@@ -64,12 +64,12 @@ public class Task {
      */
     @ManyToOne
     @JoinColumn(name = "assigned_staff_id")
-    private StaffMember assignedStaff;
+    private Staff assignedStaff;
 
     /** Mốc bàn giao mà task này đóng góp vào (tuỳ chọn). */
     @ManyToOne
     @JoinColumn(name = "milestone_id")
-    private Milestone milestone;
+    private ProjectMilestone milestone;
 
     /** Scope item tùy chọn của cùng project (BF-03). */
     @ManyToOne
@@ -125,7 +125,7 @@ public class Task {
 
     /**
      * PM đã tạo task, lưu dạng id thô chứ không phải quan hệ @ManyToOne tới
-     * {@link StaffMember} như các khoá ngoại còn lại của entity này.
+     * {@link Staff} như các khoá ngoại còn lại của entity này.
      */
     @Column(name = "created_by_pm_id")
     private Integer createdByPmId;

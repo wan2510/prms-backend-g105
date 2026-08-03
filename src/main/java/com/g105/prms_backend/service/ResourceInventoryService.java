@@ -16,7 +16,7 @@ import com.g105.prms_backend.model.dto.resource.PaginatedResourceResponse;
 import com.g105.prms_backend.model.dto.resource.ResourceDetailDto;
 import com.g105.prms_backend.model.dto.resource.ResourceInventoryDto;
 import com.g105.prms_backend.model.dto.resource.UpdateResourceRequest;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.SkillsetRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
@@ -38,7 +38,7 @@ public class ResourceInventoryService {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-DD");
 
     public PaginatedResourceResponse getResources(String search, String status, String skill, String department, int page, int size) {
-        List<StaffMember> allStaff = staffRepo.findAll();
+        List<Staff> allStaff = staffRepo.findAll();
 
         // Chuyển đổi và tính toán dữ liệu
         List<ResourceInventoryDto> dtos = allStaff.stream().map(staff -> {
@@ -55,7 +55,7 @@ public class ResourceInventoryService {
                 calculatedStatus = "on_leave";
             }
 
-            // Lấy email từ UserAccount liên kết
+            // Lấy email từ Account liên kết
             String email = userRepo.findAll().stream()
                 .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
                 .map(s -> s.getEmail())
@@ -110,7 +110,7 @@ public class ResourceInventoryService {
     }
 
     public ResourceDetailDto getResourceDetail(Integer id) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
         BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
@@ -155,7 +155,7 @@ public class ResourceInventoryService {
 
     @Transactional
     public void updateResource(Integer id, UpdateResourceRequest req) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         
         // Cập nhật thông tin bổ sung (Có thể mở rộng ghi log hoặc lưu vào ResourceProfile)

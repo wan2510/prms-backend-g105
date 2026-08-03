@@ -23,7 +23,7 @@ import lombok.Setter;
  * UC-07 (View List Leave Request), UC-08 (Change Status of Leave Request),
  * UC-09 (Create Leave Request, Staff) — SCR-03/08, TDS entity "LeaveRecord".
  *
- * Lifecycle: PENDING → ACCEPTED | REJECTED (Team Lead decision, UC-08)
+ * Lifecycle: PENDING → ACCEPTED | REJECTED (Department Lead decision, UC-08)
  *            PENDING → CANCELLED (requesting staff, SCR-03).
  *
  * Approved leave is surfaced as a LeaveMarker on workload/dashboard views
@@ -42,7 +42,7 @@ import lombok.Setter;
  *
  * <p>Tác động sang nghiệp vụ khác: đơn được duyệt mà rơi vào khoảng thời gian
  * nhân viên đang có phân bổ dự án sẽ khiến hệ thống tự sinh một
- * {@link ConflictCase} loại LEAVE_CONFLICT để RM/DIRECTOR xử lý.
+ * {@link Conflict} loại LEAVE_CONFLICT để RM/DIRECTOR xử lý.
  */
 @Entity
 @Table(name = "leave_request")
@@ -60,7 +60,7 @@ public class LeaveRequest {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "staff_id", nullable = false)
-    private StaffMember staff;
+    private Staff staff;
 
     /** Annual | Sick | Unpaid | Maternity | Paternity | Compassionate | Other (TDS). */
     @Column(name = "leave_type", length = 30)
@@ -87,7 +87,7 @@ public class LeaveRequest {
     /** RM đã ra quyết định; null khi đơn còn chờ hoặc bị nhân viên tự huỷ. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewer_id")
-    private StaffMember decidedBy;
+    private Staff decidedBy;
 
     @Column(name = "reviewed_at")
     private OffsetDateTime decidedAt;

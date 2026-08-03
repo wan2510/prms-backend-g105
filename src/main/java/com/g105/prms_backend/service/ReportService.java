@@ -15,8 +15,8 @@ import com.g105.prms_backend.model.dto.report.ReportDto;
 import com.g105.prms_backend.model.dto.report.ReviewReportRequest;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.Report;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.ReportRepository;
@@ -35,13 +35,13 @@ public class ReportService {
     private final UserAccountRepository userRepo;
     private final AuditLogRepository auditLogRepo;
 
-    private UserAccount currentAccount() {
+    private Account currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
                 .orElseThrow(() -> new AppException("User not found", HttpStatus.UNAUTHORIZED));
     }
 
-    private StaffMember currentStaff() {
+    private Staff currentStaff() {
         return currentAccount().getStaff();
     }
 
@@ -79,7 +79,7 @@ public class ReportService {
      * [TL] team mình, [PM] dự án mình sở hữu (+ report do chính mình gửi),
      * [RM, HR, Director] toàn trung tâm.
      */
-    private boolean inScope(Report r, String roleCode, StaffMember me) {
+    private boolean inScope(Report r, String roleCode, Staff me) {
         if (!"TEAM_LEAD".equals(roleCode) && !"PROJECT_MANAGER".equals(roleCode)) return true;
         if (me == null) return false;
         boolean own = r.getSenderStaff() != null
@@ -96,9 +96,9 @@ public class ReportService {
     }
 
     public List<ReportDto> list(String status, String type, Long projectId) {
-        UserAccount account = currentAccount();
+        Account account = currentAccount();
         String roleCode = account.getRole().getCode();
-        StaffMember me = account.getStaff();
+        Staff me = account.getStaff();
         return reportRepo.findAllByOrderByCreatedAtDesc().stream()
                 .filter(r -> inScope(r, roleCode, me))
                 .filter(r -> status == null || status.isBlank() || status.equalsIgnoreCase(r.getStatus()))
@@ -113,7 +113,7 @@ public class ReportService {
     public ReportDto detail(Long id) {
         Report r = reportRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy báo cáo", HttpStatus.NOT_FOUND));
-        UserAccount account = currentAccount();
+        Account account = currentAccount();
         if (!inScope(r, account.getRole().getCode(), account.getStaff())) {
             throw new AppException("Báo cáo này ngoài phạm vi dữ liệu của bạn", HttpStatus.FORBIDDEN);
         }
@@ -153,7 +153,7 @@ public class ReportService {
         Report r = reportRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy báo cáo", HttpStatus.NOT_FOUND));
 
-        StaffMember me = currentStaff();
+        Staff me = currentStaff();
         if (r.getSenderStaff() == null || me == null
                 || !r.getSenderStaff().getStaffId().equals(me.getStaffId())) {
             throw new AppException("Chỉ được sửa báo cáo do chính bạn tạo", HttpStatus.FORBIDDEN);

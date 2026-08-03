@@ -18,8 +18,8 @@ import com.g105.prms_backend.model.dto.skill.TlEvaluationRequest;
 import com.g105.prms_backend.model.entity.EvaluationSchedule;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.SkillUpdateRequest;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.EvaluationScheduleRepository;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.SkillUpdateRequestRepository;
@@ -70,7 +70,7 @@ public class EvaluationScheduleService {
                 .build();
     }
 
-    private boolean leadsTeamOf(StaffMember tl, StaffMember staff) {
+    private boolean leadsTeamOf(Staff tl, Staff staff) {
         return staff.getTeam() != null
                 && staff.getTeam().getTeamLead() != null
                 && Objects.equals(staff.getTeam().getTeamLead().getStaffId(), tl.getStaffId());
@@ -86,8 +86,8 @@ public class EvaluationScheduleService {
     /** UC-15 — TL proposes an evaluation schedule (status PENDING). */
     @Transactional
     public EvaluationScheduleDto create(CreateEvaluationScheduleRequest req) {
-        StaffMember tl = currentUser.getStaff();
-        StaffMember staff = staffRepo.findById(req.getStaffId())
+        Staff tl = currentUser.getStaff();
+        Staff staff = staffRepo.findById(req.getStaffId())
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
@@ -157,7 +157,7 @@ public class EvaluationScheduleService {
     /** Staff accepts or declines a PENDING schedule addressed to them. */
     @Transactional
     public EvaluationScheduleDto respond(Long id, RespondScheduleRequest req) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         EvaluationSchedule s = getActive(id);
 
         if (!Objects.equals(s.getStaff().getStaffId(), me.getStaffId())) {
@@ -214,7 +214,7 @@ public class EvaluationScheduleService {
     /** TL withdraws a schedule that is still PENDING. */
     @Transactional
     public EvaluationScheduleDto withdraw(Long id) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         EvaluationSchedule s = getActive(id);
 
         if (!Objects.equals(s.getTeamLead().getStaffId(), tl.getStaffId())) {
@@ -244,7 +244,7 @@ public class EvaluationScheduleService {
 
     @Transactional
     public SkillRequestDto recordResult(Long scheduleId, TlEvaluationRequest req) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         EvaluationSchedule s = getActive(scheduleId);
 
         if (!Objects.equals(s.getTeamLead().getStaffId(), tl.getStaffId())) {
@@ -269,8 +269,8 @@ public class EvaluationScheduleService {
                 throw new AppException("Chọn kỹ năng được đánh giá trước khi gửi kết quả",
                         HttpStatus.BAD_REQUEST);
             }
-            Skillset skill = skillsetRepo.findById(req.getSkillsetId())
-                    .filter(Skillset::isActive)
+            SkillSet skill = skillsetRepo.findById(req.getSkillsetId())
+                    .filter(SkillSet::isActive)
                     .orElseThrow(() -> new AppException("Kỹ năng không tồn tại hoặc không còn hoạt động",
                             HttpStatus.BAD_REQUEST));
             r = SkillUpdateRequest.builder()

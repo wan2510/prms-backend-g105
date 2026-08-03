@@ -4,11 +4,11 @@ import lombok.Builder;
 import lombok.Data;
 
 /**
- * SCR-23 — Team Lead dashboard (số liệu tính live từ dữ liệu thật).
+ * SCR-23 — Department Lead dashboard (số liệu tính live từ dữ liệu thật).
  *
  * <p>Backend gửi cho TEAM_LEAD đang đăng nhập; số liệu lọc theo team mà TL phụ
- * trách, tính trực tiếp từ StaffMember/SkillUpdateRequest/EvaluationSchedule/
- * ConflictCase/AllocationRequest.</p>
+ * trách, tính trực tiếp từ Staff/SkillUpdateRequest/EvaluationSchedule/
+ * Conflict/AllocationRequest.</p>
  *
  * <p>Bước trong luồng: màn hình đầu tiên sau khi TL đăng nhập, dẫn sang hai việc
  * chính của TL — chọn ứng viên cho yêu cầu nguồn lực và xử lý lịch đánh giá kỹ năng.</p>

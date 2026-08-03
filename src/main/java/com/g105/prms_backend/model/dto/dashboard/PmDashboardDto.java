@@ -7,7 +7,7 @@ import lombok.Data;
  * SCR-23 — Project Manager dashboard (số liệu tính live từ dữ liệu thật).
  *
  * <p>Backend gửi cho PROJECT_MANAGER đang đăng nhập; mọi con số đều lọc theo các
- * dự án mà chính PM đó sở hữu, tính trực tiếp từ Project/Assignment/ConflictCase/
+ * dự án mà chính PM đó sở hữu, tính trực tiếp từ Project/Allocation/Conflict/
  * AllocationRequest chứ không lấy từ bảng thống kê hay cache.</p>
  *
  * <p>Bước trong luồng: màn hình đầu tiên sau khi PM đăng nhập; pendingApprovalCount

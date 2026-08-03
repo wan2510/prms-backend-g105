@@ -13,7 +13,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.g105.prms_backend.model.entity.AuditLog;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AuditLogRepository;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -126,7 +126,7 @@ public class AuditService {
      * nghiệp vụ đang gọi. Nhờ vậy khối try/catch ở phía caller mới thực sự có tác dụng.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void log(UserAccount actor, String entityType, Object entityId,
+    public void log(Account actor, String entityType, Object entityId,
                     String action, String oldValue, String newValue) {
         String normalized = normalizeAction(action);
         String newJson = toJson(newValue);

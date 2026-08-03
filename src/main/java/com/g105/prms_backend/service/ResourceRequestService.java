@@ -14,7 +14,7 @@ import com.g105.prms_backend.model.dto.resourcerequest.CreateResourceRequestRequ
 import com.g105.prms_backend.model.dto.resourcerequest.ResourceRequestDto;
 import com.g105.prms_backend.model.entity.HiringRequest;
 import com.g105.prms_backend.model.entity.JobPosition;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.HiringRequestRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -29,7 +29,7 @@ public class ResourceRequestService {
     private final JobPositionRepository jobPositionRepo;
     private final UserAccountRepository userRepo;
 
-    private StaffMember currentStaff() {
+    private Staff currentStaff() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
                 .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED)).getStaff();
@@ -69,7 +69,7 @@ public class ResourceRequestService {
                     "Chỉ sửa được yêu cầu đang chờ Director duyệt (PENDING).",
                     HttpStatus.CONFLICT);
         }
-        StaffMember me = currentStaff();
+        Staff me = currentStaff();
         if (hr.getRequestedByRm() == null
                 || !hr.getRequestedByRm().getStaffId().equals(me.getStaffId())) {
             throw new AppException("Bạn chỉ sửa được yêu cầu do chính mình tạo",

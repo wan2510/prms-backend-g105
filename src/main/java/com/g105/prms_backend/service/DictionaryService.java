@@ -15,7 +15,7 @@ import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.ProjectType;
 import com.g105.prms_backend.model.entity.ReportType;
-import com.g105.prms_backend.model.entity.Skillset;
+import com.g105.prms_backend.model.entity.SkillSet;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
 import com.g105.prms_backend.repository.ProjectTypeRepository;
@@ -77,7 +77,7 @@ public class DictionaryService {
         jobPositionRepo.save(e);
     }
 
-    // ── Skillset ─────────────────────────────────────────
+    // ── SkillSet ─────────────────────────────────────────
 
     public List<DictionaryItemDto> getSkillsets() {
         return skillsetRepo.findByActiveTrueOrderByName().stream()
@@ -92,7 +92,7 @@ public class DictionaryService {
     public DictionaryItemDto createSkillset(DictionaryRequest req) {
         if (skillsetRepo.existsByCode(req.getCode()))
             throw new AppException("Code already exists: " + req.getCode(), HttpStatus.CONFLICT);
-        var e = Skillset.builder()
+        var e = SkillSet.builder()
             .code(req.getCode()).name(req.getName()).description(req.getDescription()).build();
         e.prePersist();
         var saved = skillsetRepo.save(e);

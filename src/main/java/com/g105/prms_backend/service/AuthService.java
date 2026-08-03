@@ -19,7 +19,7 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.auth.LoginRequest;
 import com.g105.prms_backend.model.dto.auth.LoginResponse;
 import com.g105.prms_backend.model.entity.AuditLog;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
 
@@ -53,7 +53,7 @@ public class AuthService {
         return null;
     }
 
-    private void audit(UserAccount actor, UserAccount target, String action, String oldValue, String newValue) {
+    private void audit(Account actor, Account target, String action, String oldValue, String newValue) {
         auditLogRepo.save(AuditLog.builder()
                 .actorAccount(actor)
                 .entityType("UserAccount")
@@ -104,7 +104,7 @@ public class AuthService {
                 .userId(user.getUserId().toString()).staffId(staffId).avatar(initials).build();
     }
 
-    private void handleFailedAttempt(UserAccount user) {
+    private void handleFailedAttempt(Account user) {
         int newCount = user.getFailedLoginCount() + 1;
         user.setFailedLoginCount(newCount);
         user.setUpdatedAt(OffsetDateTime.now());
@@ -132,7 +132,7 @@ public class AuthService {
         }
 
         String actorUsername = SecurityContextHolder.getContext().getAuthentication().getName();
-        UserAccount actor = repo.findByUsernameAndDeletedFalse(actorUsername).orElse(null);
+        Account actor = repo.findByUsernameAndDeletedFalse(actorUsername).orElse(null);
 
         user.setStatus("ACTIVE");
         user.setFailedLoginCount(0);

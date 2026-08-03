@@ -15,8 +15,8 @@ import com.g105.prms_backend.model.dto.skill.HrSkillDecisionRequest;
 import com.g105.prms_backend.model.dto.skill.SkillRequestDto;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.SkillUpdateRequest;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.SkillUpdateRequestRepository;
 import com.g105.prms_backend.repository.SkillsetRepository;
@@ -69,9 +69,9 @@ public class SkillRequestService {
     /** Staff submits a skill update request (status PENDING). */
     @Transactional
     public SkillRequestDto create(CreateSkillRequestRequest req) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
 
-        Skillset skill = skillsetRepo.findById(req.getSkillsetId())
+        SkillSet skill = skillsetRepo.findById(req.getSkillsetId())
                 .orElseThrow(() -> new AppException("Không tìm thấy kỹ năng", HttpStatus.NOT_FOUND));
         if (!skill.isActive()) {
             throw new AppException("Kỹ năng này không còn hoạt động trong từ điển",
@@ -115,7 +115,7 @@ public class SkillRequestService {
      */
     @Transactional
     public SkillRequestDto update(Long id, CreateSkillRequestRequest req) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         SkillUpdateRequest r = getActive(id);
 
         requireOwner(r, me, "sửa");
@@ -125,7 +125,7 @@ public class SkillRequestService {
                     HttpStatus.CONFLICT);
         }
 
-        Skillset skill = skillsetRepo.findById(req.getSkillsetId())
+        SkillSet skill = skillsetRepo.findById(req.getSkillsetId())
                 .orElseThrow(() -> new AppException("Không tìm thấy kỹ năng", HttpStatus.NOT_FOUND));
         if (!skill.isActive()) {
             throw new AppException("Kỹ năng này không còn hoạt động trong từ điển",
@@ -166,7 +166,7 @@ public class SkillRequestService {
      */
     @Transactional
     public SkillRequestDto cancel(Long id) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         SkillUpdateRequest r = getActive(id);
 
         requireOwner(r, me, "huỷ");
@@ -186,7 +186,7 @@ public class SkillRequestService {
         return toDto(r);
     }
 
-    private void requireOwner(SkillUpdateRequest r, StaffMember me, String action) {
+    private void requireOwner(SkillUpdateRequest r, Staff me, String action) {
         if (!Objects.equals(r.getStaff().getStaffId(), me.getStaffId())) {
             throw new AppException("Bạn chỉ có thể " + action + " yêu cầu của chính mình",
                     HttpStatus.FORBIDDEN);
@@ -244,7 +244,7 @@ public class SkillRequestService {
                         HttpStatus.BAD_REQUEST);
             }
 
-            StaffMember staff = staffRepo.findById(r.getStaff().getStaffId())
+            Staff staff = staffRepo.findById(r.getStaff().getStaffId())
                     .orElseThrow(() -> new AppException("Không tìm thấy nhân viên",
                             HttpStatus.NOT_FOUND));
             staff.getSkills().add(r.getSkillset());

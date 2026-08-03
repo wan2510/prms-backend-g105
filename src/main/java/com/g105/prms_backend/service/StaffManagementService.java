@@ -22,10 +22,10 @@ import com.g105.prms_backend.model.dto.hr.UpdateStaffRequest;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.Role;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.Team;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Department;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
@@ -63,7 +63,7 @@ public class StaffManagementService {
                         HttpStatus.BAD_REQUEST));
     }
 
-    private UserAccount findAccountByStaffId(Integer staffId) {
+    private Account findAccountByStaffId(Integer staffId) {
         return userRepo.findByStaff_StaffIdAndDeletedFalse(staffId).orElse(null);
     }
 
@@ -89,15 +89,15 @@ public class StaffManagementService {
     }
 
     /** at least one skillset, all from the active dictionary. */
-    private Set<Skillset> resolveSkills(List<Integer> skillIds) {
+    private Set<SkillSet> resolveSkills(List<Integer> skillIds) {
         if (skillIds == null || skillIds.isEmpty()) {
             throw new AppException("Chọn ít nhất một kỹ năng", HttpStatus.BAD_REQUEST);
         }
-        List<Skillset> found = skillsetRepo.findAllById(skillIds);
+        List<SkillSet> found = skillsetRepo.findAllById(skillIds);
         if (found.size() != new HashSet<>(skillIds).size()) {
             throw new AppException("Một hoặc nhiều kỹ năng không tồn tại", HttpStatus.NOT_FOUND);
         }
-        for (Skillset s : found) {
+        for (SkillSet s : found) {
             if (!s.isActive()) {
                 throw new AppException("Kỹ năng '" + s.getName() + "' không còn hoạt động",
                         HttpStatus.BAD_REQUEST);
@@ -106,7 +106,7 @@ public class StaffManagementService {
         return new HashSet<>(found);
     }
 
-    private Team resolveTeam(Integer teamId) {
+    private Department resolveTeam(Integer teamId) {
         if (teamId == null) {
             return null;
         }
@@ -114,7 +114,7 @@ public class StaffManagementService {
                 .orElseThrow(() -> new AppException("Không tìm thấy team", HttpStatus.NOT_FOUND));
     }
 
-    /** employee code unique across all StaffMember records. */
+    /** employee code unique across all Staff records. */
     private void assertEmployeeCodeFree(String code, Integer exceptStaffId) {
         staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code)
                 .filter(s -> exceptStaffId == null || !s.getStaffId().equals(exceptStaffId))
@@ -124,8 +124,8 @@ public class StaffManagementService {
                 });
     }
 
-    StaffMemberDto toDto(StaffMember s) {
-        UserAccount account = findAccountByStaffId(s.getStaffId());
+    StaffMemberDto toDto(Staff s) {
+        Account account = findAccountByStaffId(s.getStaffId());
         return StaffMemberDto.builder()
                 .id(s.getStaffId())
                 .employeeCode(s.getEmployeeCode())
@@ -145,8 +145,8 @@ public class StaffManagementService {
                 .jobLevelId(s.getJobLevel() != null ? s.getJobLevel().getJobLevelId() : null)
                 .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
                 .department(s.getDepartment())
-                .skillIds(s.getSkills().stream().map(Skillset::getSkillsetId).collect(Collectors.toList()))
-                .skillNames(s.getSkills().stream().map(Skillset::getName).collect(Collectors.toList()))
+                .skillIds(s.getSkills().stream().map(SkillSet::getSkillsetId).collect(Collectors.toList()))
+                .skillNames(s.getSkills().stream().map(SkillSet::getName).collect(Collectors.toList()))
                 .build();
     }
 
@@ -193,7 +193,7 @@ public class StaffManagementService {
     }
 
     public StaffMemberDto detail(Integer id) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
         return toDto(staff);
@@ -215,7 +215,7 @@ public class StaffManagementService {
             throw new AppException("Ngày kết thúc phải sau ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
 
-        StaffMember staff = StaffMember.builder()
+        Staff staff = Staff.builder()
                 .employeeCode(req.getEmployeeCode())
                 .fullName(req.getFullName())
                 .phone(req.getPhone())
@@ -232,7 +232,7 @@ public class StaffManagementService {
         staff = staffRepo.save(staff);
 
         String temporaryPassword = PasswordGenerator.generate();
-        UserAccount account = UserAccount.builder()
+        Account account = Account.builder()
                 .staff(staff)
                 .username(req.getUsername())
                 .email(req.getEmail())
@@ -254,11 +254,11 @@ public class StaffManagementService {
 
     @Transactional
     public StaffMemberDto update(Integer id, UpdateStaffRequest req) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
-        UserAccount account = findAccountByStaffId(id);
+        Account account = findAccountByStaffId(id);
         if (account == null) {
             throw new AppException("Không tìm thấy tài khoản gắn với nhân viên này",
                     HttpStatus.NOT_FOUND);
@@ -304,7 +304,7 @@ public class StaffManagementService {
 
     @Transactional
     public StaffMemberDto toggleStatus(Integer id) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
@@ -314,7 +314,7 @@ public class StaffManagementService {
         staff.setUpdatedAt(OffsetDateTime.now());
         staffRepo.save(staff);
 
-        UserAccount account = findAccountByStaffId(id);
+        Account account = findAccountByStaffId(id);
         if (account != null) {
             account.setStatus(activating ? HrStatus.ACCOUNT_ACTIVE : HrStatus.ACCOUNT_DISABLED);
             account.setUpdatedAt(OffsetDateTime.now());

@@ -28,11 +28,11 @@ import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.entity.AuditLog;
-import com.g105.prms_backend.model.entity.ConflictCase;
+import com.g105.prms_backend.model.entity.Conflict;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
 import com.g105.prms_backend.model.entity.ResolveWay;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.model.entity.Vote;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
@@ -68,13 +68,13 @@ public class ConflictService {
     private static final Set<String> VALID_CONFLICT_TYPES = Set.of(
         "OVER_ALLOCATION", "SCHEDULE_OVERLAP", "SKILL_MISMATCH", "LEAVE_CONFLICT", "OTHER");
 
-    private UserAccount currentAccount() {
+    private Account currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepo.findByUsernameAndDeletedFalse(username)
             .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED));
     }
 
-    private StaffMember currentStaff() {
+    private Staff currentStaff() {
         return currentAccount().getStaff();
     }
 
@@ -89,7 +89,7 @@ public class ConflictService {
             .distinct().collect(Collectors.toList());
     }
 
-    private void audit(String action, ConflictCase c, String oldValue, String newValue) {
+    private void audit(String action, Conflict c, String oldValue, String newValue) {
         auditLogRepo.save(AuditLog.builder()
             .actorAccount(currentAccount())
             .entityType("ConflictCase")
@@ -128,14 +128,14 @@ public class ConflictService {
 
     private Integer currentStaffOrNull() {
         try {
-            StaffMember s = currentStaff();
+            Staff s = currentStaff();
             return s != null ? s.getStaffId() : null;
         } catch (Exception e) {
             return null;
         }
     }
 
-    private ConflictCaseDto toDto(ConflictCase c) {
+    private ConflictCaseDto toDto(Conflict c) {
         BigDecimal alloc = assignmentRepo.sumAllocationByStaff(c.getStaff().getStaffId());
         List<ProposalDto> proposals = proposalRepo
             .findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(c.getConflictCaseId())
@@ -156,7 +156,7 @@ public class ConflictService {
 
     public List<ConflictCaseDto> list(String status) {
         String role = currentRole();
-        List<ConflictCase> cases;
+        List<Conflict> cases;
         if ("RESOURCE_MANAGER".equals(role)) {
             cases = status != null && !status.isBlank()
                 ? conflictRepo.findByStatusOrderByDetectedAtDesc(status)
@@ -184,7 +184,7 @@ public class ConflictService {
      * tiết (hồ sơ, timeline) dùng chung đúng một luật, tránh việc thêm endpoint
      * mới lại quên chặn PM không liên quan.
      */
-    private ConflictCase readableCase(Long caseId) {
+    private Conflict readableCase(Long caseId) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
         if ("PROJECT_MANAGER".equals(currentRole())) {
@@ -212,7 +212,7 @@ public class ConflictService {
      * @param to   để trống thì lấy {@code from} cộng 6 tháng
      */
     public StaffEffortTimelineDto timeline(Long caseId, LocalDate from, LocalDate to) {
-        ConflictCase c = readableCase(caseId);
+        Conflict c = readableCase(caseId);
         LocalDate f = from != null ? from : defaultWindowFrom(c);
         LocalDate t = to != null ? to : f.plusMonths(6);
         if (t.isBefore(f)) {
@@ -224,11 +224,11 @@ public class ConflictService {
 
     /**
      * Timeline của một nhân sự bất kỳ, không gắn với vụ việc nào — dùng cho bảng
-     * chọn ứng viên của Team Lead và kho nguồn lực, nơi cần xem trước tải của
+     * chọn ứng viên của Department Lead và kho nguồn lực, nơi cần xem trước tải của
      * người định chọn.
      */
     public StaffEffortTimelineDto staffTimeline(Integer staffId, LocalDate from, LocalDate to) {
-        StaffMember staff = staffRepo.findById(staffId)
+        Staff staff = staffRepo.findById(staffId)
             .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
         LocalDate f = from != null ? from : LocalDate.now().minusMonths(1).withDayOfMonth(1);
         LocalDate t = to != null ? to : f.plusMonths(6);
@@ -244,7 +244,7 @@ public class ConflictService {
      * "lúc phát hiện xung đột". Lấy cả quá khứ vì một vụ việc phát hiện từ tháng
      * trước mà chỉ vẽ từ hôm nay thì đoạn gây ra nó đã nằm ngoài khung hình.
      */
-    private LocalDate defaultWindowFrom(ConflictCase c) {
+    private LocalDate defaultWindowFrom(Conflict c) {
         LocalDate today = LocalDate.now();
         LocalDate detected = c.getDetectedAt() != null ? c.getDetectedAt().toLocalDate() : today;
         return (detected.isBefore(today) ? detected : today).withDayOfMonth(1);
@@ -301,11 +301,11 @@ public class ConflictService {
     public void castVote(Long proposalId, CastVoteRequest req) {
         ResolutionProposal p = proposalRepo.findById(proposalId)
             .orElseThrow(() -> new AppException("Không tìm thấy phương án đề xuất", HttpStatus.NOT_FOUND));
-        ConflictCase c = p.getConflictCase();
+        Conflict c = p.getConflictCase();
         if (Set.of("CLOSED", "RAISING").contains(c.getStatus())) {
             throw new AppException("Conflict đã kết thúc — không thể bầu thêm", HttpStatus.CONFLICT);
         }
-        StaffMember me = currentStaff();
+        Staff me = currentStaff();
         if (voteRepo.findByProposal_ProposalIdAndVoterStaff_StaffId(proposalId, me.getStaffId()).isPresent()) {
             throw new AppException("Bạn đã bầu cho phương án này rồi", HttpStatus.CONFLICT);
         }
@@ -507,7 +507,7 @@ public class ConflictService {
                 var staff = staffRepo.findById(staffId)
                     .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
-                ConflictCase newCase = ConflictCase.builder()
+                Conflict newCase = Conflict.builder()
                     .staff(staff)
                     .conflictType("OVER_ALLOCATION")
                     .status("DETECTED")
@@ -536,7 +536,7 @@ public class ConflictService {
         var staff = staffRepo.findById(staffId)
             .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
-        ConflictCase newCase = ConflictCase.builder()
+        Conflict newCase = Conflict.builder()
             .staff(staff)
             .conflictType("LEAVE_CONFLICT")
             .status("DETECTED")
@@ -547,10 +547,10 @@ public class ConflictService {
 
     @Transactional
     public ConflictCaseDto raiseFlag(RaiseConflictFlagRequest req) {
-        StaffMember staff = currentStaff();
+        Staff staff = currentStaff();
         String type = VALID_CONFLICT_TYPES.contains(req.getConflictType()) ? req.getConflictType() : "OTHER";
 
-        ConflictCase newCase = ConflictCase.builder()
+        Conflict newCase = Conflict.builder()
             .staff(staff)
             .conflictType(type)
             .status("DETECTED")

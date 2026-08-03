@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.task.MyTaskDto;
 import com.g105.prms_backend.model.dto.task.ReviewTaskRequest;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Task;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.TaskWorkflowRepository;
@@ -68,7 +68,7 @@ public class TaskWorkflowService {
      */
     @Transactional
     public MyTaskDto acceptTask(Long taskId) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         Task t = getActive(taskId);
         if (t.getAssignedStaff() == null || !me.getStaffId().equals(t.getAssignedStaff().getStaffId())) {
             throw new AppException("Task này không được giao cho bạn", HttpStatus.FORBIDDEN);
@@ -89,7 +89,7 @@ public class TaskWorkflowService {
      */
     @Transactional
     public MyTaskDto confirmDone(Long taskId) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         Task t = getActive(taskId);
         if (t.getAssignedStaff() == null || !me.getStaffId().equals(t.getAssignedStaff().getStaffId())) {
             throw new AppException("Task này không được giao cho bạn", HttpStatus.FORBIDDEN);
@@ -122,7 +122,7 @@ public class TaskWorkflowService {
      */
     @Transactional
     public MyTaskDto review(Long taskId, ReviewTaskRequest req) {
-        StaffMember pm = currentUser.getStaff();
+        Staff pm = currentUser.getStaff();
         Task t = getActive(taskId);
         var project = t.getProject();
         if (project == null || project.getOwnerPm() == null

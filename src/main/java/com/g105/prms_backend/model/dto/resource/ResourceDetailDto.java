@@ -25,7 +25,7 @@ public class ResourceDetailDto {
     private Integer id;
     private String name;
     private String email;
-    /** Tên Team của nhân sự; "Chưa gán" khi chưa thuộc team nào. */
+    /** Tên Department của nhân sự; "Chưa gán" khi chưa thuộc team nào. */
     private String department;
     /** Vị trí công việc — service chưa điền, luôn null ở màn hình chi tiết. */
     private String position;

@@ -22,7 +22,7 @@ import lombok.Setter;
  *
  * <p>Form 14 trường do HR nhập khi thêm nhân viên mới. Bước trong luồng: HR khai
  * báo hồ sơ -> service kiểm tra trùng mã nhân viên/email/tên đăng nhập -> tạo
- * StaffMember (trạng thái ACTIVE) kèm một UserAccount với mật khẩu tạm sinh ngẫu
+ * Staff (trạng thái ACTIVE) kèm một Account với mật khẩu tạm sinh ngẫu
  * nhiên -> trả về StaffMemberDto có kèm mật khẩu tạm đúng một lần.</p>
  *
  * <p>Endpoint: POST /api/hr/staff — chỉ HR.</p>
@@ -69,7 +69,7 @@ public class CreateStaffRequest {
     private Integer jobLevelId;
 
     /**
-     * UC-01 BR-02: at least one Skillset entry.
+     * UC-01 BR-02: at least one SkillSet entry.
      * Bắt buộc tối thiểu 1 kỹ năng vì skillset là căn cứ để RM/TL tìm ứng viên phù
      * hợp cho yêu cầu nhân sự; service còn từ chối các kỹ năng đã ngừng hoạt động.
      */
@@ -94,7 +94,7 @@ public class CreateStaffRequest {
      */
     private LocalDate endDate;
 
-    /** Team trực thuộc — quyết định TL nào quản lý nhân viên này; có thể để trống. */
+    /** Department trực thuộc — quyết định TL nào quản lý nhân viên này; có thể để trống. */
     private Integer teamId;
 
     private String department;

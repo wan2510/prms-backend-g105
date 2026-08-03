@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 /**
- * TL gán một thành viên team vào dự án (tạo Assignment).
+ * TL gán một thành viên team vào dự án (tạo Allocation).
  *
  * <p>Ai gửi: TEAM_LEAD, qua {@code POST /api/tl/team/assignments}. Service còn
  * kiểm tra nhân sự được gán đúng là thành viên team của TL đang gọi, nên TL

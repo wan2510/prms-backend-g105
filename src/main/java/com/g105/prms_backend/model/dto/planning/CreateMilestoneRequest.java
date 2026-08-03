@@ -17,7 +17,7 @@ import lombok.Data;
  * cho vai trò PROJECT_MANAGER, còn service kiểm tra thêm quyền sở hữu dự án.
  * DIRECTOR chỉ được xem planning (read-only) nên không dùng DTO này.
  *
- * <p>Milestone mới luôn được service khởi tạo ở trạng thái PENDING; DTO này
+ * <p>ProjectMilestone mới luôn được service khởi tạo ở trạng thái PENDING; DTO này
  * không cho client tự chọn trạng thái ban đầu.
  */
 @Data

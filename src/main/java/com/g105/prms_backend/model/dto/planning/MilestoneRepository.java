@@ -9,7 +9,7 @@
 // một compilation unit rỗng: không sinh ra kiểu dữ liệu, không được Spring quét
 // làm bean và không có tham chiếu nào trong mã nguồn trỏ tới nó.
 //
-// Repository thật đang được dùng cho Milestone là
+// Repository thật đang được dùng cho ProjectMilestone là
 // com.g105.prms_backend.repository.MilestoneRepository — PlanningService inject
 // đúng interface đó để đọc/ghi cột mốc kế hoạch dự án.
 //

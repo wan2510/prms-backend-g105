@@ -13,9 +13,9 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.profile.ChangePasswordRequest;
 import com.g105.prms_backend.model.dto.profile.ProfileDto;
 import com.g105.prms_backend.model.dto.profile.UpdateProfileRequest;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
 import com.g105.prms_backend.util.HrStatus;
@@ -31,10 +31,10 @@ public class ProfileService {
     private final PasswordEncoder passwordEncoder;
     private final CurrentUserService currentUser;
 
-    private ProfileDto toDto(UserAccount account) {
-        StaffMember staff = account.getStaff();
+    private ProfileDto toDto(Account account) {
+        Staff staff = account.getStaff();
 
-        // admin/system account with no linked StaffMember record
+        // admin/system account with no linked Staff record
         if (staff == null) {
             return ProfileDto.builder()
                     .email(account.getEmail())
@@ -77,7 +77,7 @@ public class ProfileService {
                 .jobLevelName(staff.getJobLevel() != null
                         ? staff.getJobLevel().getName() : null)
                 .skillNames(staff.getSkills().stream()
-                        .map(Skillset::getName)
+                        .map(SkillSet::getName)
                         .collect(Collectors.toList()))
                 .currentAssignments(assignments)
                 .build();

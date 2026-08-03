@@ -14,10 +14,10 @@ import com.g105.prms_backend.model.dto.task.CreateTaskRequest;
 import com.g105.prms_backend.model.dto.task.TaskDto;
 import com.g105.prms_backend.model.dto.task.TaskAssignableStaffDto;
 import com.g105.prms_backend.model.dto.task.UpdateTaskRequest;
-import com.g105.prms_backend.model.entity.Milestone;
+import com.g105.prms_backend.model.entity.ProjectMilestone;
 import com.g105.prms_backend.model.entity.Project;
 import com.g105.prms_backend.model.entity.ProjectScope;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Task;
 import com.g105.prms_backend.repository.MilestoneRepository;
 import com.g105.prms_backend.repository.ProjectScopeRepository;
@@ -353,9 +353,9 @@ public class TaskService {
         return task;
     }
 
-    private Milestone resolveMilestone(Long milestoneId, Project project) {
+    private ProjectMilestone resolveMilestone(Long milestoneId, Project project) {
         if (milestoneId == null) return null;
-        Milestone m = milestoneRepo.findById(milestoneId)
+        ProjectMilestone m = milestoneRepo.findById(milestoneId)
                 .filter(x -> !x.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy milestone", HttpStatus.NOT_FOUND));
         if (m.getProject() == null || project == null
@@ -377,9 +377,9 @@ public class TaskService {
         return scope;
     }
 
-    private StaffMember resolveStaff(Integer staffId, Project project) {
+    private Staff resolveStaff(Integer staffId, Project project) {
         if (staffId == null) return null;
-        StaffMember staff = staffRepo.findById(staffId)
+        Staff staff = staffRepo.findById(staffId)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự được giao", HttpStatus.NOT_FOUND));
         if (!assignmentRepo.existsTaskAssignableByProjectAndStaff(project.getProjectId(), staffId)) {
             throw new AppException("Chỉ được giao task cho nhân sự có allocation CONFIRMED/ACTIVE do TL đề xuất và PM duyệt trong dự án này", HttpStatus.CONFLICT);

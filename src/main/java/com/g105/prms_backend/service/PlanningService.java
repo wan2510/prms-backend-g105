@@ -16,7 +16,7 @@ import com.g105.prms_backend.model.dto.planning.MilestoneDto;
 import com.g105.prms_backend.model.dto.planning.ScopeItemDto;
 import com.g105.prms_backend.model.dto.planning.UpdateMilestoneRequest;
 import com.g105.prms_backend.model.dto.planning.UpdateScopeItemRequest;
-import com.g105.prms_backend.model.entity.Milestone;
+import com.g105.prms_backend.model.entity.ProjectMilestone;
 import com.g105.prms_backend.model.entity.Project;
 import com.g105.prms_backend.model.entity.ProjectScope;
 import com.g105.prms_backend.repository.MilestoneRepository;
@@ -26,7 +26,7 @@ import com.g105.prms_backend.repository.ProjectScopeRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * SCR-29 (UC-21 Milestone, UC-22 Scope, FT-23) — Planning List.
+ * SCR-29 (UC-21 ProjectMilestone, UC-22 Scope, FT-23) — Planning List.
  *
  * Phân quyền (FDS Display Conditions):
  * - PM: xem & sửa planning của CHỈ dự án mình sở hữu.
@@ -45,7 +45,7 @@ public class PlanningService {
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
 
-    // ── Milestone (UC-21) ───────────────────────────────────────────────
+    // ── ProjectMilestone (UC-21) ───────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public List<MilestoneDto> listMilestones(Long projectId) {
@@ -58,7 +58,7 @@ public class PlanningService {
     public MilestoneDto createMilestone(CreateMilestoneRequest req) {
         Project project = ownedProject(req.getProjectId());
         validateMilestoneDates(project, req.getStartDate(), req.getEndDate());
-        Milestone m = Milestone.builder()
+        ProjectMilestone m = ProjectMilestone.builder()
                 .project(project)
                 .name(req.getName())
                 .startDate(req.getStartDate())
@@ -72,7 +72,7 @@ public class PlanningService {
 
     @Transactional
     public MilestoneDto updateMilestone(Long id, UpdateMilestoneRequest req) {
-        Milestone m = milestoneRepo.findById(id)
+        ProjectMilestone m = milestoneRepo.findById(id)
                 .filter(x -> !x.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy milestone", HttpStatus.NOT_FOUND));
         ownedProject(m.getProject().getProjectId()); // PM sở hữu dự án chứa milestone
@@ -172,7 +172,7 @@ public class PlanningService {
         }
     }
 
-    private MilestoneDto toDto(Milestone m) {
+    private MilestoneDto toDto(ProjectMilestone m) {
         return MilestoneDto.builder()
                 .milestoneId(m.getMilestoneId())
                 .projectId(m.getProject() != null ? m.getProject().getProjectId() : null)

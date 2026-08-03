@@ -28,7 +28,7 @@ import lombok.Setter;
 /**
  * — Yêu cầu nguồn lực (allocation request). Map bảng
  * `allocation_request` (chk_ar_status). Là entity mới, không đụng entity
- * Assignment sẵn có.
+ * Allocation sẵn có.
  *
  * <p>
  * Ý nghĩa nghiệp vụ: một PM cần thêm người cho dự án của mình thì tạo ra
@@ -36,7 +36,7 @@ import lombok.Setter;
  * kỹ năng gì, trong khoảng thời gian nào, chiếm bao nhiêu phần trăm công
  * suất". Bản ghi là hồ sơ theo dõi cả cuộc thương lượng giữa PM và TEAM_LEAD,
  * chứ không phải kết quả cuối cùng — kết quả (người thực sự được gắn vào dự
- * án) nằm ở bảng `allocation` (entity {@link Assignment}).
+ * án) nằm ở bảng `allocation` (entity {@link Allocation}).
  *
  * <p>
  * Vòng đời (theo AllocationRequestService, khớp chk_ar_status):
@@ -81,7 +81,7 @@ public class AllocationRequest {
     /** PM đứng tên yêu cầu; là người duy nhất được sửa/huỷ/duyệt bản ghi này. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "requested_by_pm_id", nullable = false)
-    private StaffMember requestedByPm;
+    private Staff requestedByPm;
 
     /**
      * Ứng viên do TL đề xuất. Null khi yêu cầu mới tạo và chưa có TL nào chọn
@@ -89,12 +89,12 @@ public class AllocationRequest {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "requested_staff_id")
-    private StaffMember requestedStaff;
+    private Staff requestedStaff;
 
     /** TL đã xử lý yêu cầu. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by_tl_id")
-    private StaffMember reviewedByTl;
+    private Staff reviewedByTl;
 
     /** Vị trí công việc cần tuyển cho dự án (tra từ danh mục job_position). */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -110,7 +110,7 @@ public class AllocationRequest {
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "allocation_request_skill", joinColumns = @JoinColumn(name = "allocation_request_id"), inverseJoinColumns = @JoinColumn(name = "skill_id"))
     @Builder.Default
-    private Set<Skillset> requiredSkills = new HashSet<>();
+    private Set<SkillSet> requiredSkills = new HashSet<>();
 
     /** Số người cần cho vị trí này; mặc định 1 nếu PM không nhập. */
     @Column(name = "quantity", nullable = false)
