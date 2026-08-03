@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* =============================================================================
- *  PRMS - Doi ten 7 entity cho khop ten bang trong CSDL
+ *  PRMS - Doi ten 7 entity cho khop ten bang trong CSDL   (ban 2)
  * -----------------------------------------------------------------------------
  *    Assignment    -> Allocation         (bang: allocation)
  *    Team          -> Department         (bang: department)
@@ -17,28 +17,22 @@
  *  Sau khi sua:
  *      git diff --stat
  *      gradlew build -x test
- *      git checkout . ; git reset      (neu muon huy toan bo)
+ *      git checkout . & git reset      (neu muon huy toan bo)
  *
- *  KHONG dung toi CSDL. Ten bang giu nguyen, chi doi ten class Java. Hibernate
- *  doc @Table(name=...) chu khong doc ten class, nen hanh vi chuong trinh khong
- *  doi. Day thuan tuy la viec de doc code.
+ *  KHONG dung toi CSDL. Ten bang giu nguyen, chi doi ten class Java.
  *
  * -----------------------------------------------------------------------------
- *  VI SAO KHONG THAY THE THANG BANG SEARCH & REPLACE
+ *  KHAC BAN 1 (ban 1 CO LOI, dung ban nay):
  *
- *  Thay tat ca "Team" thanh "Department" se pha hong nhung chuoi nhu:
- *      "Chua gan Team"            -> chu hien thi cho nguoi dung
- *      "Team khong ton tai: "     -> thong bao loi
- *      "tai khoan Team Lead"      -> chu hien thi cho nguoi dung
- *      "Team Alpha"               -> du lieu mau trong file Excel
- *  va lam lech du lieu da ghi trong bang audit_log:
- *      audit.log(..., "StaffMember", ...)   -> cac dong cu ghi "StaffMember",
- *                                              dong moi se ghi "Staff"
- *      .entityType("ConflictCase")          -> tuong tu
+ *  Ban 1 dung ky tu NUL lam ma giu cho. Ky tu do bien file thanh nhi phan, va
+ *  khi tai qua mang thi bi mat, khien ma giu cho tro thanh "S0"/"S1" con bieu
+ *  thuc khoi phuc tro thanh /S(\d+)/ - no khop luon "S256" trong
+ *  SignatureAlgorithm.HS256 va thay bang undefined.
  *
- *  Nen script nay BAO VE moi chuoi "..." khoi bi sua, TRU chuoi nam trong
- *  @Query(...) - vi trong JPQL thi ten entity la ten class, bat buoc phai doi:
- *      @Query("SELECT s FROM StaffMember s ...")  ->  "... FROM Staff s ..."
+ *  Ban 2 dung ma giu cho thuan chu (PRMSxSTRxN x), va them hai lop kiem tra:
+ *     1. Truoc khi chay: bao loi neu ma nguon tinh co da chua chuoi giu cho.
+ *     2. Sau moi file: kiem tra khoi phuc dung nguyen ven; con sot ma giu cho
+ *        thi bao loi va KHONG ghi file.
  * ============================================================================= */
  
 const fs = require('fs');
@@ -55,18 +49,19 @@ const RENAMES = [
   ['Skillset', 'SkillSet'],
 ];
  
+// Ma giu cho: thuan chu ASCII nen song sot qua moi duong truyen file.
+const TAG = 'PRMSxSTRx';
+const mark = (i) => TAG + i + 'x';
+const MARK_RE = new RegExp(TAG + '(\\d+)x', 'g');
+ 
 const ENTITY_DIR = path.join('src', 'main', 'java', 'com', 'g105', 'prms_backend', 'model', 'entity');
 const CHECK_ONLY = process.argv.includes('--check');
  
-/* --------------------------------------------------------------------------
-   Tim vi tri cac vung @Query( ... ) - chuoi ben trong day VAN phai doi.
-   Quet thu cong thay vi dung regex vi @Query co the long nhieu dau ngoac va
-   chua ca dau nhay trong chuoi.
-   -------------------------------------------------------------------------- */
+/* --- Vung @Query( ... ): chuoi ben trong VAN phai doi vi JPQL dung ten class --- */
 function findQuerySpans(src) {
   const spans = [];
   let i = 0;
-  while (true) {
+  for (;;) {
     const at = src.indexOf('@Query(', i);
     if (at < 0) break;
     let j = at + '@Query'.length;
@@ -89,30 +84,26 @@ function findQuerySpans(src) {
  
 const inSpans = (pos, spans) => spans.some(([a, b]) => pos >= a && pos <= b);
  
-/* --------------------------------------------------------------------------
-   Che cac chuoi CAN BAO VE bang ma giu cho, doi ten xong thi tra lai.
-   Bo qua chuoi nam trong comment (dau " trong comment khong mo chuoi).
-   -------------------------------------------------------------------------- */
+/* --- Che cac chuoi can bao ve; bo qua chuoi nam trong comment --- */
 function protectStrings(src) {
   const spans = findQuerySpans(src);
   const kept = [];
-  let out = '';
-  let i = 0;
+  let out = '', i = 0;
  
   while (i < src.length) {
     const c = src[i];
  
-    if (c === '/' && src[i + 1] === '/') {                 // comment mot dong
+    if (c === '/' && src[i + 1] === '/') {                  // comment mot dong
       const nl = src.indexOf('\n', i);
       const end = nl < 0 ? src.length : nl;
       out += src.slice(i, end); i = end; continue;
     }
-    if (c === '/' && src[i + 1] === '*') {                 // comment nhieu dong
+    if (c === '/' && src[i + 1] === '*') {                  // comment nhieu dong
       const close = src.indexOf('*/', i + 2);
       const end = close < 0 ? src.length : close + 2;
       out += src.slice(i, end); i = end; continue;
     }
-    if (c === "'") {                                       // char literal
+    if (c === "'") {                                        // char literal
       let j = i + 1, esc = false;
       for (; j < src.length; j++) {
         if (esc) { esc = false; continue; }
@@ -121,7 +112,7 @@ function protectStrings(src) {
       }
       out += src.slice(i, j); i = j; continue;
     }
-    if (c === '"') {                                       // chuoi
+    if (c === '"') {                                        // chuoi
       const start = i;
       let j = i + 1, esc = false;
       for (; j < src.length; j++) {
@@ -131,9 +122,9 @@ function protectStrings(src) {
       }
       const lit = src.slice(start, j);
       if (inSpans(start, spans)) {
-        out += lit;                                        // trong @Query -> cho doi
+        out += lit;                                         // trong @Query -> cho doi
       } else {
-        out += `S${kept.length}`;              // ngoai @Query -> bao ve
+        out += mark(kept.length);                           // ngoai @Query -> bao ve
         kept.push(lit);
       }
       i = j; continue;
@@ -144,10 +135,23 @@ function protectStrings(src) {
 }
  
 const restoreStrings = (text, kept) =>
-  text.replace(/S(\d+)/g, (_, n) => kept[Number(n)]);
+  text.replace(MARK_RE, (whole, n) => {
+    const v = kept[Number(n)];
+    if (v === undefined) throw new Error('Ma giu cho lac: ' + whole);
+    return v;
+  });
  
-function convert(src) {
+function convert(src, file) {
+  if (src.includes(TAG)) {
+    throw new Error(`File ${file} da chua chuoi "${TAG}". Doi hang so TAG trong script roi chay lai.`);
+  }
   const { text, kept } = protectStrings(src);
+ 
+  // Lop kiem tra 1: che roi khoi phuc ngay phai ra dung ban goc.
+  if (restoreStrings(text, kept) !== src) {
+    throw new Error(`File ${file}: che/khoi phuc chuoi khong khop ban goc. Da bo qua file nay.`);
+  }
+ 
   let body = text;
   const counts = {};
   for (const [oldName, newName] of RENAMES) {
@@ -155,7 +159,13 @@ function convert(src) {
     const n = (body.match(re) || []).length;
     if (n) { counts[oldName] = n; body = body.replace(re, newName); }
   }
-  return { out: restoreStrings(body, kept), counts };
+  const out = restoreStrings(body, kept);
+ 
+  // Lop kiem tra 2: khong duoc sot ma giu cho nao trong ket qua.
+  if (out.includes(TAG)) {
+    throw new Error(`File ${file}: con sot ma giu cho sau khi khoi phuc.`);
+  }
+  return { out, counts };
 }
  
 /* ---------------------------------------------------------------- main ---- */
@@ -187,9 +197,47 @@ if (!CHECK_ONLY) {
   }
 }
  
-/* --- Buoc 1: doi ten file entity --- */
+function walk(dir, acc = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, acc);
+    else if (e.name.endsWith('.java')) acc.push(p);
+  }
+  return acc;
+}
+ 
+/* --- Chay thu toan bo TRUOC khi dong vao dau file nao --- */
+const files = walk('src');
+const planned = [];
+const errors = [];
+for (const f of files) {
+  const src = fs.readFileSync(f, 'utf8');
+  try {
+    const { out, counts } = convert(src, f);
+    if (out !== src) planned.push({ f, out, counts });
+  } catch (e) {
+    errors.push(e.message);
+  }
+}
+if (errors.length) {
+  console.error('== CO LOI, KHONG SUA GI CA ==');
+  errors.forEach((e) => console.error('   ' + e));
+  process.exit(1);
+}
+ 
+console.log(CHECK_ONLY ? '== XEM TRUOC (khong sua gi) ==' : '== Cac file se sua ==');
+for (const p of planned) {
+  const detail = Object.entries(p.counts).map(([k, v]) => `${k}:${v}`).join(' ');
+  console.log(`   ${p.f}  (${detail})`);
+}
+ 
+const total = {};
+for (const p of planned) {
+  for (const k of Object.keys(p.counts)) total[k] = (total[k] || 0) + p.counts[k];
+}
+ 
 if (!CHECK_ONLY) {
-  console.log('== Buoc 1: doi ten file entity ==');
+  console.log('\n== Doi ten file entity ==');
   for (const [oldName, newName] of RENAMES) {
     const src = path.join(ENTITY_DIR, oldName + '.java');
     const dst = path.join(ENTITY_DIR, newName + '.java');
@@ -204,41 +252,25 @@ if (!CHECK_ONLY) {
     }
     console.log(`   ${oldName}.java -> ${newName}.java`);
   }
-  console.log('');
-}
  
-/* --- Buoc 2: doi dinh danh trong ma nguon --- */
-function walk(dir, acc = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, acc);
-    else if (e.name.endsWith('.java')) acc.push(p);
+  console.log('\n== Ghi noi dung ==');
+  for (const p of planned) {
+    // File entity vua doi ten -> ghi vao duong dan moi.
+    let target = p.f;
+    for (const [oldName, newName] of RENAMES) {
+      const oldPath = path.join(ENTITY_DIR, oldName + '.java');
+      if (p.f === oldPath) { target = path.join(ENTITY_DIR, newName + '.java'); break; }
+    }
+    fs.writeFileSync(target, p.out, 'utf8');
   }
-  return acc;
-}
- 
-console.log(CHECK_ONLY ? '== XEM TRUOC (khong sua gi) ==' : '== Buoc 2: doi dinh danh trong ma nguon ==');
- 
-const files = walk('src');
-const total = {};
-let changed = 0;
- 
-for (const f of files) {
-  const src = fs.readFileSync(f, 'utf8');
-  const { out, counts } = convert(src);
-  if (out === src) continue;
-  changed++;
-  for (const k of Object.keys(counts)) total[k] = (total[k] || 0) + counts[k];
-  if (!CHECK_ONLY) fs.writeFileSync(f, out, 'utf8');
-  const detail = Object.entries(counts).map(([k, v]) => `${k}:${v}`).join(' ');
-  console.log(`   ${f}  (${detail})`);
+  console.log(`   Da ghi ${planned.length} file.`);
 }
  
 console.log('\n== Ket qua ==');
 for (const [oldName, newName] of RENAMES) {
   console.log(`   ${oldName.padEnd(13)} -> ${newName.padEnd(17)} : ${total[oldName] || 0} cho`);
 }
-console.log(`\n${CHECK_ONLY ? 'Se sua' : 'Da sua'} ${changed} file .java trong tong so ${files.length}`);
+console.log(`\n${CHECK_ONLY ? 'Se sua' : 'Da sua'} ${planned.length} file .java trong tong so ${files.length}`);
  
 if (CHECK_ONLY) {
   console.log('\nChay lai khong co --check de sua that.');
@@ -246,5 +278,5 @@ if (CHECK_ONLY) {
   console.log('\nViec tiep theo:');
   console.log('   git diff --stat');
   console.log('   gradlew build -x test');
-  console.log('\nMuon huy toan bo: git checkout . ; git reset');
+  console.log('\nMuon huy toan bo: git checkout . & git reset');
 }
