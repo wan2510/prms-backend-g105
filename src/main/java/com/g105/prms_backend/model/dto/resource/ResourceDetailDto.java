@@ -34,6 +34,12 @@ public class ResourceDetailDto {
     /** Tổng % phân bổ cộng dồn của các assignment còn hiệu lực; có thể > 100 khi quá tải. */
     private int allocationPercent;
     /**
+     * Phần công suất còn trống so với trần, do backend tính sẵn
+     * ({@code 100 - đỉnh tải}, không âm). Giao diện chỉ hiển thị, không tự trừ.
+     */
+    private int remainingPercent;
+
+    /**
      * Trạng thái suy ra từ allocationPercent: "over" (> 100%), "allocated"
      * (> 0%), "available" (chưa phân bổ). Khác với danh sách tồn kho, chi tiết
      * KHÔNG xét "on_leave".

@@ -28,6 +28,7 @@ public class StaffSelfService {
     private final AssignmentRepository assignmentRepo;
     private final SkillUpdateRequestRepository skillRequestRepo;
     private final UserAccountRepository userRepo;
+    private final EffortCalculationService effortCalc;
 
     private Integer currentStaffId() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -38,6 +39,7 @@ public class StaffSelfService {
 
     public List<MyAssignmentDto> getMyAssignments() {
         var staffId = currentStaffId();
+        int peak = myPeakPercent(staffId);
         return assignmentRepo.findAllByStaffOrderByStartDateDesc(staffId).stream()
                 .map(a -> MyAssignmentDto.builder()
                 .assignmentId(a.getAssignmentId())
@@ -53,6 +55,7 @@ public class StaffSelfService {
                 .startDate(a.getStartDate())
                 .endDate(a.getEndDate())
                 .status(a.getStatus())
+                .staffPeakUtilizationPercent(peak)
                 .build())
                 .collect(Collectors.toList());
     }
@@ -75,8 +78,10 @@ public class StaffSelfService {
                 .distinct()
                 .count();
 
-        BigDecimal totalAlloc = assignmentRepo.sumAllocationByStaff(staffId);
-        int totalAllocationPercent = totalAlloc != null ? totalAlloc.intValue() : 0;
+        // Đỉnh tải theo ngày trong cửa sổ sắp tới, thay cho cách cộng dồn phần trăm
+        // phân bổ cũ (không lọc theo thời gian nên người đã xong việc vẫn hiện bận).
+        int totalAllocationPercent = effortCalc.peakUtilizationFromToday(staffId)
+                .setScale(0, java.math.RoundingMode.HALF_UP).intValue();
 
         long upcoming = assignmentRepo.findAllByStaffOrderByStartDateDesc(staffId).stream()
                 .filter(a -> a.getStartDate() != null && a.getStartDate().isAfter(today))
@@ -92,5 +97,14 @@ public class StaffSelfService {
                 .upcomingAssignmentCount(upcoming)
                 .openSkillRequestCount(openSkillRequests)
                 .build();
+    }
+
+    /**
+     * Đỉnh tải theo ngày của một nhân sự, làm tròn về số nguyên để gắn vào DTO hiển thị.
+     * Gọi đúng một lần cho mỗi lần dựng danh sách chứ không gọi trong vòng lặp.
+     */
+    private int myPeakPercent(Integer staffId) {
+        return effortCalc.peakUtilizationFromToday(staffId)
+                .setScale(0, java.math.RoundingMode.HALF_UP).intValue();
     }
 }

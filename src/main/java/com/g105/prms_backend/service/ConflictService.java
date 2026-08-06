@@ -5,10 +5,10 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -60,10 +60,7 @@ public class ConflictService {
     private final HiringRequestRepository hiringRequestRepo;
     private final VoteRepository voteRepo;                 // SCR-36
     private final ResolveWayRepository resolveWayRepo;     // SCR-36
-    private final EffortCalculationService effortCalc;     // màn xử lý xung đột: dựng timeline
-
-    @Value("${conflict.over-allocation-threshold:80}")
-    private int overAllocationThreshold;
+    private final EffortCalculationService effortCalc;     // nguồn duy nhất của mọi con số tải
 
     private static final Set<String> VALID_CONFLICT_TYPES = Set.of(
         "OVER_ALLOCATION", "SCHEDULE_OVERLAP", "SKILL_MISMATCH", "LEAVE_CONFLICT", "OTHER");
@@ -136,7 +133,11 @@ public class ConflictService {
     }
 
     private ConflictCaseDto toDto(Conflict c) {
-        BigDecimal alloc = assignmentRepo.sumAllocationByStaff(c.getStaff().getStaffId());
+        // Đỉnh tải theo ngày trong cửa sổ mặc định, KHÔNG phải tổng dồn mọi phân bổ:
+        // hồ sơ vụ việc phải nói người này đang quá tải BÂY GIỜ, chứ không kể lại
+        // những phân bổ đã hết hiệu lực từ năm ngoái.
+        BigDecimal alloc = effortCalc.forDisplay(
+            effortCalc.peakUtilizationFromToday(c.getStaff().getStaffId()));
         List<ProposalDto> proposals = proposalRepo
             .findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(c.getConflictCaseId())
             .stream().map(this::toProposalDto).collect(Collectors.toList());
@@ -262,7 +263,9 @@ public class ConflictService {
     }
 
     public AllocationAnalysisDto analysis(Integer staffId) {
-        BigDecimal total = assignmentRepo.sumAllocationByStaff(staffId);
+        // Con số dẫn dắt phân tích là ĐỈNH tải theo ngày; danh sách phân công bên
+        // dưới chỉ để RM đối chiếu xem đoạn nào chồng nhau, không phải phép cộng.
+        BigDecimal total = effortCalc.forDisplay(effortCalc.peakUtilizationFromToday(staffId));
         List<AllocationAnalysisDto.AssignmentSummary> sums =
             assignmentRepo.findActiveByStaff(staffId).stream()
             .map(a -> AllocationAnalysisDto.AssignmentSummary.builder()
@@ -397,31 +400,41 @@ public class ConflictService {
             "{\"status\":\"" + c.getStatus() + "\",\"force\":" + req.isForce() + "}");
     }
 
+    /**
+     * Thẻ số liệu trang chủ RM.
+     *
+     * <p>Trường {@code totalUtilization} của DTO giữ nguyên tên vì giao diện đang
+     * đọc, nhưng nay mang nghĩa <b>ĐỈNH TẢI CAO NHẤT TRONG TRUNG TÂM</b>: mức tải
+     * theo ngày lớn nhất mà một nhân sự bất kỳ phải gánh trong cửa sổ mặc định.
+     * Cố ý KHÔNG dùng trung bình: chia đều cho toàn bộ nhân sự sẽ pha loãng người
+     * đang gánh 200% vào giữa những người rảnh và cho ra một con số luôn đẹp,
+     * đúng lúc cần báo động nhất. Cũng không chặn trần ở 100 — vượt trần là thông
+     * tin phải nhìn thấy chứ không phải thứ để cắt ngọn.
+     */
     public DashboardStatsDto getDashboardStats() {
         var allStaff = staffRepo.findAll();
+        LocalDate today = LocalDate.now();
+        // Một truy vấn cho cả trung tâm thay vì mỗi nhân sự một lần đi lại CSDL.
+        Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
+            allStaff.stream().map(Staff::getStaffId).collect(Collectors.toList()),
+            today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+
         long available = 0;
         long allocated = 0;
         long over = 0;
-        double sumUtilization = 0;
-        int countWithAlloc = 0;
+        BigDecimal highestPeak = BigDecimal.ZERO;
 
         for (var staff : allStaff) {
-            BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
-            int allocVal = (alloc != null) ? alloc.intValue() : 0;
-
-            sumUtilization += allocVal;
-            if (allocVal > 0) countWithAlloc++;
-
-            if (allocVal == 0) {
-                available++;
-            } else if (allocVal <= 100) {
-                allocated++;
-            } else {
-                over++;
+            BigDecimal peak = peaks.getOrDefault(staff.getStaffId(), BigDecimal.ZERO);
+            switch (effortCalc.utilizationStatus(peak)) {
+                case EffortCalculationService.STATUS_OVER -> over++;
+                case EffortCalculationService.STATUS_ALLOCATED -> allocated++;
+                default -> available++;
+            }
+            if (peak.compareTo(highestPeak) > 0) {
+                highestPeak = peak;
             }
         }
-
-        double totalUtilizationAvg = countWithAlloc > 0 ? (sumUtilization / allStaff.size()) : 0.0;
 
         // GIAI ĐOẠN 4 — số liệu thật thay cho hardcode:
         long pendingReports = reportRepo.findAllByOrderByCreatedAtDesc().stream()
@@ -440,7 +453,7 @@ public class ConflictService {
             .allocatedCount(allocated)
             .overCount(over)
             .pendingReportsCount(pendingReports)
-            .totalUtilization(Math.min(totalUtilizationAvg, 100.0))
+            .totalUtilization(effortCalc.forDisplay(highestPeak).doubleValue())
             .pendingRequestsCount(pendingRequests)
             .activeAllocationPlansCount(activePlans)
             .hiringWaitingCount(hiringWaiting)
@@ -448,13 +461,15 @@ public class ConflictService {
     }
 
     public List<ResourcePoolDto> getDashboardResourcePool() {
-        return staffRepo.findAll().stream().map(staff -> {
-            BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
-            int allocVal = (alloc != null) ? alloc.intValue() : 0;
+        List<Staff> shown = staffRepo.findAll().stream().limit(10).collect(Collectors.toList());
+        LocalDate today = LocalDate.now();
+        Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
+            shown.stream().map(Staff::getStaffId).collect(Collectors.toList()),
+            today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
 
-            String status = "available";
-            if (allocVal > 100) status = "over";
-            else if (allocVal > 0) status = "allocated";
+        return shown.stream().map(staff -> {
+            String status = effortCalc.utilizationStatus(
+                peaks.getOrDefault(staff.getStaffId(), BigDecimal.ZERO));
 
             List<String> projs = involvedProjects(staff.getStaffId());
             String activeProj = projs.isEmpty() ? "—" : projs.get(0);
@@ -467,7 +482,7 @@ public class ConflictService {
                 .project(activeProj)
                 .status(status)
                 .build();
-        }).limit(10).collect(Collectors.toList());
+        }).collect(Collectors.toList());
     }
 
     public List<ConflictCaseDto> getDashboardRecentConflicts() {
@@ -495,10 +510,9 @@ public class ConflictService {
 
     @Transactional
     public void checkAndCreateConflictCase(Integer staffId) {
-        BigDecimal total = assignmentRepo.sumAllocationByStaff(staffId);
-        int totalVal = (total != null) ? total.intValue() : 0;
+        BigDecimal peak = effortCalc.peakUtilizationFromToday(staffId);
 
-        if (totalVal > overAllocationThreshold) {
+        if (effortCalc.isOverAllocated(peak)) {
             boolean exists = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
                 .anyMatch(c -> c.getStaff().getStaffId().equals(staffId)
                     && Set.of("DETECTED", "ANALYSING").contains(c.getStatus()));
@@ -512,7 +526,7 @@ public class ConflictService {
                     .conflictType("OVER_ALLOCATION")
                     .status("DETECTED")
                     .description("Hệ thống tự động phát hiện nhân sự " + staff.getFullName()
-                        + " bị over-allocated với tổng hiệu suất đạt " + totalVal + "%.")
+                        + " bị over-allocated với đỉnh tải đạt " + effortCalc.forDisplay(peak) + "%.")
                     .build();
 
                 conflictRepo.save(newCase);

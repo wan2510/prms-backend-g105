@@ -29,6 +29,14 @@ public class AllocationTimelineDto {
     /** Tổng % công suất đang bị chiếm của nhân sự này, cộng sẵn ở BE để FE tô
      *  màu cảnh báo khi vượt 100% mà không phải tự cộng lại các thanh. */
     private int totalUtilization;
+
+    /**
+     * Phần công suất còn trống so với trần, do backend tính sẵn
+     * ({@code 100 - đỉnh tải}, không âm). Có mặt ở đây để giao diện chỉ việc hiển
+     * thị — mọi phép tính công suất đều thuộc về EffortCalculationService.
+     */
+    private int remainingPercent;
+
     /** Các thanh phân bổ đang hiệu lực, mỗi thanh là một dự án trong một khoảng
      *  thời gian — phần chồng nhau giữa các thanh chính là chỗ sinh xung đột. */
     private List<AssignmentBar> assignments;

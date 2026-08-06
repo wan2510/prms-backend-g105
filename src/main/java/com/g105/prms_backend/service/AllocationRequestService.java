@@ -62,9 +62,6 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class AllocationRequestService {
 
-    /** Trần công suất 1 nhân sự tại 1 thời điểm (%). */
-    private static final BigDecimal MAX_CAPACITY = new BigDecimal("100");
-
     /** Dấu nhận biết cảnh báo vượt công suất trong review_note (tránh ghi lặp). */
     private static final String OVER_CAPACITY_TAG = "[Vượt công suất]";
 
@@ -82,6 +79,8 @@ public class AllocationRequestService {
     private final CurrentUserService currentUser;
     private final ConflictService conflictService;
     private final AuditService auditService;
+    /** Nguồn DUY NHẤT tính công suất (đỉnh tải theo ngày) — không tự cộng dồn ở đây. */
+    private final EffortCalculationService effortCalc;
 
     @PersistenceContext
     private EntityManager em;
@@ -147,12 +146,7 @@ public class AllocationRequestService {
 
             BigDecimal effort = line.getEffortPercent() != null
                     ? line.getEffortPercent() : req.getEffortPercent();
-            // chk_ar_effort: 0 < effort_percent <= 100. Chặn ở tầng nghiệp vụ để trả lỗi
-            // tiếng Việt thay vì để DB ném constraint violation.
-            if (effort == null || effort.compareTo(BigDecimal.ZERO) <= 0
-                    || effort.compareTo(MAX_CAPACITY) > 0) {
-                throw new AppException("Effort mỗi người phải trong khoảng 1–100%", HttpStatus.BAD_REQUEST);
-            }
+            validateEffortPercent(effort);
 
             int qty = (line.getQuantity() == null || line.getQuantity() < 1) ? 1 : line.getQuantity();
             for (int i = 0; i < qty; i++) {
@@ -173,7 +167,7 @@ public class AllocationRequestService {
                         .deleted(false)
                         .build();
                 AllocationRequest saved = reqRepo.save(ar);
-                audit(saved, "CREATE", null, "SUBMITTED");
+                auditEntity(saved, "CREATE", null, statusJson("SUBMITTED"));
                 if (first == null) {
                     first = saved;
                 }
@@ -224,12 +218,8 @@ public class AllocationRequestService {
         if (req.getEndDate().isBefore(req.getStartDate())) {
             throw new AppException("Ngày kết thúc phải >= ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
-        // chk_ar_effort: 0 < effort_percent <= 100 — cùng rule với create().
         BigDecimal effort = req.getEffortPercent();
-        if (effort == null || effort.compareTo(BigDecimal.ZERO) <= 0
-                || effort.compareTo(MAX_CAPACITY) > 0) {
-            throw new AppException("Effort mỗi người phải trong khoảng 1–100%", HttpStatus.BAD_REQUEST);
-        }
+        validateEffortPercent(effort);
 
         Task task = req.getTaskId() != null ? taskRepo.findById(req.getTaskId()).orElse(null) : null;
         if (task != null && task.getProject() != null
@@ -252,7 +242,7 @@ public class AllocationRequestService {
         ar.setRequestNote(req.getRequestNote());
 
         AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "UPDATE", st, st);
+        auditEntity(saved, "UPDATE", statusJson(st), statusJson(st));
         return toDto(saved);
     }
 
@@ -266,7 +256,7 @@ public class AllocationRequestService {
         String old = ar.getStatus();
         ar.setStatus("CANCELLED");
         AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "CANCEL", old, "CANCELLED");
+        auditEntity(saved, "CANCEL", statusJson(old), statusJson("CANCELLED"));
         return toDto(saved);
     }
 
@@ -337,7 +327,7 @@ public class AllocationRequestService {
         ar.setReviewNote(withWarning(capacityWarning(candidate, ar), req.getNote()));
         ar.setStatus("REVIEWED"); // TL đã gửi ứng viên, chờ PM duyệt
         AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "SEND_CANDIDATE", old, "REVIEWED");
+        auditEntity(saved, "SEND_CANDIDATE", statusJson(old), statusJson("REVIEWED"));
         return toDto(saved);
     }
 
@@ -370,9 +360,11 @@ public class AllocationRequestService {
         ar.setReviewedByTl(tl);
         ar.setReviewNote(withWarning(capacityWarning(candidate, ar), req.getNote()));
         AllocationRequest saved = reqRepo.save(ar);
-        // Trạng thái không đổi (REVIEWED → REVIEWED) nên audit ghi lại NGƯỜI bị thay,
-        // không dùng audit(...) vì hàm đó bọc sẵn giá trị vào khoá "status".
-        auditCandidateChange(saved, previous, candidate);
+        // Trạng thái không đổi (REVIEWED → REVIEWED) nên audit ghi lại NGƯỜI bị thay:
+        // JSON dựng bằng candidateJson(...) thay vì statusJson(...).
+        auditEntity(saved, "CHANGE_CANDIDATE",
+                previous != null ? candidateJson(previous.getFullName()) : null,
+                candidateJson(candidate.getFullName()));
         return toDto(saved);
     }
 
@@ -498,12 +490,12 @@ public class AllocationRequestService {
         }
 
         // GBR-01: sau khi sinh allocation, tự kiểm tra over-allocation của ứng viên.
-        // em.flush() để sumAllocationByStaff thấy dòng vừa INSERT.
+        // em.flush() để truy vấn tính tải thấy dòng vừa INSERT.
         em.flush();
         conflictService.checkAndCreateConflictCase(candidate.getStaffId());
 
         AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "APPROVE", "REVIEWED", "ALLOCATED");
+        auditEntity(saved, "APPROVE", statusJson("REVIEWED"), statusJson("ALLOCATED"));
         return toDto(saved);
     }
 
@@ -531,7 +523,7 @@ public class AllocationRequestService {
         ar.setRequestedStaff(null); // trả về hàng đợi, TL chọn lại
         ar.setStatus("SUBMITTED");
         AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "REJECT", "REVIEWED", "SUBMITTED");
+        auditEntity(saved, "REJECT", statusJson("REVIEWED"), statusJson("SUBMITTED"));
         return toDto(saved);
     }
 
@@ -548,7 +540,7 @@ public class AllocationRequestService {
         ar.setReviewNote(req != null ? req.getNote() : null);
         ar.setStatus("CONFLICTED");
         AllocationRequest saved = reqRepo.save(ar);
-        audit(saved, "RAISE_CONFLICT", st, "CONFLICTED");
+        auditEntity(saved, "RAISE_CONFLICT", statusJson(st), statusJson("CONFLICTED"));
         return toDto(saved);
     }
 
@@ -621,16 +613,20 @@ public class AllocationRequestService {
     }
 
     /**
-     * Tính tải của 1 nhân sự trong khoảng thời gian của yêu cầu `ar`, dùng ĐÚNG
-     * logic của capacityWarning() để con số hiển thị luôn khớp với cảnh báo BE trả.
-     * Ngoài allocation chính thức, còn liệt kê các yêu cầu đang "giữ chỗ" người này
-     * (TL đã gửi, PM chưa duyệt) — đó chính là nguồn xung đột hay gặp nhất.
+     * Tải của 1 nhân sự trong khoảng thời gian của yêu cầu `ar`. Con số công suất
+     * lấy nguyên từ {@link EffortCalculationService#checkCapacity} — cùng nguồn với
+     * capacityWarning() nên hiển thị luôn khớp với cảnh báo BE trả về.
+     *
+     * <p>Danh sách busyItems bên dưới chỉ là DỮ LIỆU HIỂN THỊ ("người này đang bận ở
+     * đâu"): allocation chính thức và các yêu cầu đang "giữ chỗ" người này (TL đã gửi,
+     * PM chưa duyệt). Không cộng dồn phần trăm từ danh sách này — đỉnh tải theo ngày
+     * mới là căn cứ ra quyết định.
      */
     private CandidateWorkloadDto workloadOf(Staff s, AllocationRequest ar) {
-        BigDecimal effort = ar.getEffortPercent() != null ? ar.getEffortPercent() : BigDecimal.ZERO;
+        EffortCalculationService.CapacityCheck cap = effortCalc.checkCapacity(
+                s.getStaffId(), ar.getStartDate(), ar.getEndDate(), ar.getEffortPercent());
 
         List<CandidateWorkloadDto.BusyItem> busy = new ArrayList<>();
-        BigDecimal used = BigDecimal.ZERO;
         boolean sameProjectOverlap = false;
 
         for (Allocation a : activeAllocationsOf(s.getStaffId())) {
@@ -638,7 +634,6 @@ public class AllocationRequestService {
                 continue;
             }
             BigDecimal p = a.getAllocationPercent() != null ? a.getAllocationPercent() : BigDecimal.ZERO;
-            used = used.add(p);
             if (a.getProject() != null && ar.getProject() != null
                     && a.getProject().getProjectId().equals(ar.getProject().getProjectId())) {
                 sameProjectOverlap = true;
@@ -673,22 +668,18 @@ public class AllocationRequestService {
                     .build());
         }
 
-        BigDecimal remaining = MAX_CAPACITY.subtract(used);
-        if (remaining.compareTo(BigDecimal.ZERO) < 0) {
-            remaining = BigDecimal.ZERO;
-        }
-
         // Hai mức khác nhau về BẢN CHẤT, trước đây bị gộp làm một:
         //  - HARD: trùng phân bổ trong chính dự án này → PM duyệt sẽ bị chặn bởi
         //    kiểm tra trùng phân bổ, nên chọn cũng vô ích ⇒ khoá hẳn.
-        //  - SOFT: vượt trần 100% ⇒ VẪN cho chọn, chỉ cảnh báo là sẽ sinh xung đột
+        //  - SOFT: đỉnh tải vượt trần ⇒ VẪN cho chọn, chỉ cảnh báo là sẽ sinh xung đột
         //    over-allocation (GBR-01) để RM/Director xử lý.
-        boolean overCapacity = used.add(effort).compareTo(MAX_CAPACITY) > 0;
         String block = null;
         if (sameProjectOverlap) {
             block = "Đã có phân bổ trùng thời gian trong chính dự án này";
-        } else if (overCapacity) {
-            block = "Đang dùng " + strip(used) + "%, cộng " + strip(effort) + "% sẽ vượt 100% "
+        } else if (cap.overCapacity()) {
+            block = "Đang dùng " + strip(display(cap.peakPercent())) + "%, cộng "
+                    + strip(display(cap.requestPercent())) + "% sẽ vượt "
+                    + strip(effortCalc.overAllocationThreshold()) + "% "
                     + "— chọn người này sẽ tạo xung đột phân bổ cần RM/Director xử lý";
         }
 
@@ -698,9 +689,10 @@ public class AllocationRequestService {
                 .fullName(s.getFullName())
                 .jobPositionName(s.getJobPosition() != null ? s.getJobPosition().getName() : null)
                 .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
-                .usedPercent(used)
-                .requestPercent(effort)
-                .remainingPercent(remaining)
+                .usedPercent(display(cap.peakPercent()))
+                .requestPercent(display(cap.requestPercent()))
+                .remainingPercent(display(cap.remainingPercent()))
+                .projectedPercent(display(cap.totalPercent()))
                 .available(block == null)
                 .blockReason(block)
                 .busyItems(busy)
@@ -726,21 +718,23 @@ public class AllocationRequestService {
      * rồi để {@code ConflictService.checkAndCreateConflictCase} sinh xung đột
      * over-allocation cho RM/Director xử lý (GBR-01).
      *
+     * <p>Con số trong câu cảnh báo lấy nguyên từ
+     * {@link EffortCalculationService#checkCapacity} — ĐỈNH tải theo ngày trong khoảng
+     * yêu cầu, không phải tổng cộng dồn allocationPercent như trước.
+     *
      * @return câu cảnh báo, hoặc null nếu còn đủ công suất.
      */
     private String capacityWarning(Staff candidate, AllocationRequest ar) {
-        BigDecimal effort = ar.getEffortPercent() != null ? ar.getEffortPercent() : BigDecimal.ZERO;
-        BigDecimal used = activeAllocationsOf(candidate.getStaffId()).stream()
-                .filter(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()))
-                .map(a -> a.getAllocationPercent() != null ? a.getAllocationPercent() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal total = used.add(effort);
-        if (total.compareTo(MAX_CAPACITY) <= 0) {
+        EffortCalculationService.CapacityCheck cap = effortCalc.checkCapacity(
+                candidate.getStaffId(), ar.getStartDate(), ar.getEndDate(), ar.getEffortPercent());
+        if (!cap.overCapacity()) {
             return null;
         }
-        return OVER_CAPACITY_TAG + " " + candidate.getFullName() + " đã dùng " + strip(used)
-                + "% trong khoảng thời gian này; cộng " + strip(effort) + "% thành " + strip(total)
-                + "% (vượt 100%) — sẽ sinh xung đột phân bổ cần RM/Director xử lý.";
+        return OVER_CAPACITY_TAG + " " + candidate.getFullName() + " đã dùng "
+                + strip(display(cap.peakPercent())) + "% trong khoảng thời gian này; cộng "
+                + strip(display(cap.requestPercent())) + "% thành " + strip(display(cap.totalPercent()))
+                + "% (vượt " + strip(effortCalc.overAllocationThreshold())
+                + "%) — sẽ sinh xung đột phân bổ cần RM/Director xử lý.";
     }
 
     /** Ghép cảnh báo công suất vào đầu ghi chú để PM đọc được ngay trên màn duyệt. */
@@ -756,6 +750,23 @@ public class AllocationRequestService {
         return v == null ? "0" : v.stripTrailingZeros().toPlainString();
     }
 
+    /** Làm tròn cho tầng hiển thị — dùng đúng quy tắc của EffortCalculationService. */
+    private BigDecimal display(BigDecimal v) {
+        return effortCalc.forDisplay(v);
+    }
+
+    /**
+     * chk_ar_effort: 0 &lt; effort_percent &lt;= 100. Chặn ở tầng nghiệp vụ để trả lỗi
+     * tiếng Việt thay vì để DB ném constraint violation. Dùng chung cho create() và
+     * update() — hai chỗ này phải cùng một luật.
+     */
+    private void validateEffortPercent(BigDecimal effort) {
+        if (effort == null || effort.compareTo(BigDecimal.ZERO) <= 0
+                || effort.compareTo(EffortCalculationService.FULL_CAPACITY) > 0) {
+            throw new AppException("Effort mỗi người phải trong khoảng 1–100%", HttpStatus.BAD_REQUEST);
+        }
+    }
+
     private void requireOwnerPm(AllocationRequest ar) {
         Integer me = currentUser.getStaff().getStaffId();
         if (ar.getRequestedByPm() == null || !me.equals(ar.getRequestedByPm().getStaffId())) {
@@ -764,33 +775,21 @@ public class AllocationRequestService {
     }
 
     /**
-     * Ghi audit: ai làm gì, lúc nào, trạng thái cũ → mới (dùng bảng audit_log sẵn có).
-     * Trạng thái được bọc thành JSON {"status":"..."} cho đúng chk_audit_old_json /
+     * Ghi audit: ai làm gì, lúc nào, giá trị cũ → mới (dùng bảng audit_log sẵn có).
+     * Caller tự dựng JSON bằng {@link #statusJson} (đổi trạng thái) hoặc
+     * {@link #candidateJson} (đổi ứng viên) cho đúng chk_audit_old_json /
      * chk_audit_new_json, thống nhất với các service khác (LeaveRequest, SkillRequest...).
      * AuditService.log chạy REQUIRES_NEW nên nếu ghi log hỏng thì chỉ transaction của nó
      * rollback — catch ở đây mới thực sự bảo vệ được nghiệp vụ chính.
      */
-    private void audit(AllocationRequest ar, String action, String oldStatus, String newStatus) {
+    private void auditEntity(AllocationRequest ar, String action, String oldJson, String newJson) {
         try {
             auditService.log(currentUser.getAccount(), "AllocationRequest", ar.getId(),
-                    action, statusJson(oldStatus), statusJson(newStatus));
+                    action, oldJson, newJson);
         } catch (RuntimeException e) {
             // Ghi log thất bại không được làm hỏng nghiệp vụ chính, nhưng phải thấy được.
             log.warn("Không ghi được audit_log cho AllocationRequest {} ({}): {}",
                     ar.getId(), action, e.getMessage());
-        }
-    }
-
-    /** Audit cho việc đổi ứng viên — khoá JSON là "candidate" thay vì "status". */
-    private void auditCandidateChange(AllocationRequest ar, Staff from, Staff to) {
-        try {
-            auditService.log(currentUser.getAccount(), "AllocationRequest", ar.getId(),
-                    "CHANGE_CANDIDATE",
-                    from != null ? candidateJson(from.getFullName()) : null,
-                    candidateJson(to.getFullName()));
-        } catch (RuntimeException e) {
-            log.warn("Không ghi được audit_log cho AllocationRequest {} (CHANGE_CANDIDATE): {}",
-                    ar.getId(), e.getMessage());
         }
     }
 

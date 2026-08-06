@@ -4,11 +4,13 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.model.dto.effort.EffortInterval;
@@ -67,6 +69,21 @@ public class EffortCalculationService {
     /** Trần công suất của một người: 100% một ngày công. */
     public static final BigDecimal FULL_CAPACITY = new BigDecimal("100");
 
+    /**
+     * Cửa sổ mặc định khi bên gọi không có khoảng thời gian cụ thể (kho nguồn lực,
+     * bảng điều khiển, phân tích xung đột). Peak được lấy trên [hôm nay, hôm nay + N]
+     * thay vì cộng dồn vô thời hạn như cách tính cũ — nhờ vậy một người từng quá tải
+     * năm ngoái nhưng nay đã rảnh sẽ hiện đúng là rảnh.
+     */
+    public static final int DEFAULT_HORIZON_DAYS = 90;
+
+    /** Nhân sự chưa có việc nào trong cửa sổ đang xét. */
+    public static final String STATUS_AVAILABLE = "available";
+    /** Có việc nhưng đỉnh tải chưa vượt trần. */
+    public static final String STATUS_ALLOCATED = "allocated";
+    /** Đỉnh tải vượt trần — nguồn sinh conflict case. */
+    public static final String STATUS_OVER = "over";
+
     private static final BigDecimal HUNDRED = new BigDecimal("100");
 
     /**
@@ -79,6 +96,19 @@ public class EffortCalculationService {
     private final TaskRepository taskRepo;
     private final AssignmentRepository assignmentRepo;
     private final WorkingDayService workingDays;
+
+    /**
+     * Ngưỡng coi là quá tải. Đọc từ cấu hình tại ĐÚNG MỘT NƠI trong toàn hệ thống;
+     * các service khác hỏi qua {@link #overAllocationThreshold()} chứ không tự đọc
+     * lại, để không xảy ra cảnh hai màn hình dùng hai ngưỡng khác nhau.
+     */
+    @Value("${conflict.over-allocation-threshold:100}")
+    private int overAllocationThresholdPercent;
+
+    /** Ngưỡng quá tải hiện hành, đơn vị phần trăm. */
+    public BigDecimal overAllocationThreshold() {
+        return BigDecimal.valueOf(overAllocationThresholdPercent);
+    }
 
     // ── công thức gốc ───────────────────────────────────────────────────
 
@@ -125,17 +155,22 @@ public class EffortCalculationService {
             if (rate.signum() <= 0) {
                 continue;
             }
-            out.add(new EffortInterval(
-                    EffortInterval.KIND_PLANNED_WORK,
-                    t.getTaskId(),
-                    t.getTitle(),
-                    t.getProject() != null ? t.getProject().getProjectId() : null,
-                    t.getProject() != null ? t.getProject().getProjectName() : null,
-                    rate,
-                    t.getStartDate(),
-                    t.getDueDate()));
+            out.add(intervalOfTask(t, rate));
         }
         return out;
+    }
+
+    /** Quy một task đã biết mức chiếm dụng thành khoảng đầu vào cho thuật toán quét. */
+    private EffortInterval intervalOfTask(Task t, BigDecimal rate) {
+        return new EffortInterval(
+                EffortInterval.KIND_PLANNED_WORK,
+                t.getTaskId(),
+                t.getTitle(),
+                t.getProject() != null ? t.getProject().getProjectId() : null,
+                t.getProject() != null ? t.getProject().getProjectName() : null,
+                rate,
+                t.getStartDate(),
+                t.getDueDate());
     }
 
     /**
@@ -211,6 +246,134 @@ public class EffortCalculationService {
             }
         }
         return max;
+    }
+
+    // ── API DUY NHẤT cho mọi quyết định capacity ────────────────────────
+
+    /**
+     * Mức tải kế hoạch theo ngày của một nhân sự, trả về dưới dạng chuỗi đoạn hằng.
+     *
+     * <p>Đây là hàm nền của mọi màn hình hiển thị workload. Bên gọi KHÔNG được tự
+     * cộng lại phần trăm từ danh sách phân bổ — làm vậy sẽ ra con số không theo ngày
+     * và lệch với những gì màn hình khác đang hiện.
+     */
+    public List<EffortSegmentDto> utilizationSegments(Integer staffId, LocalDate from, LocalDate to) {
+        return toSegments(plannedWorkIntervals(staffId, from, to), from, to);
+    }
+
+    /**
+     * Đỉnh tải trong khoảng — con số DUY NHẤT được phép dùng để ra quyết định
+     * capacity (chọn ứng viên, chặn vượt trần, phát hiện xung đột).
+     *
+     * <p>Cố ý dùng đỉnh chứ không dùng trung bình: một người rảnh 20% suốt hai tuần
+     * đầu rồi 180% trong tuần giữa thì trung bình vẫn dưới trần, trong khi thực tế
+     * tuần giữa người đó không thể làm nổi. Trung bình che mất đúng khoảng nguy hiểm.
+     *
+     * @return phần trăm đỉnh; 0 nếu nhân sự không có việc nào trong khoảng
+     */
+    public BigDecimal peakUtilization(Integer staffId, LocalDate from, LocalDate to) {
+        return peakOf(utilizationSegments(staffId, from, to));
+    }
+
+    /**
+     * Đỉnh tải trong cửa sổ mặc định tính từ hôm nay — dùng cho các màn không gắn
+     * với một khoảng thời gian cụ thể (kho nguồn lực, bảng điều khiển).
+     */
+    public BigDecimal peakUtilizationFromToday(Integer staffId) {
+        LocalDate today = LocalDate.now();
+        return peakUtilization(staffId, today, today.plusDays(DEFAULT_HORIZON_DAYS));
+    }
+
+    /**
+     * Đỉnh tải của NHIỀU nhân sự trong một lượt, dùng cho danh sách.
+     *
+     * <p>Chỉ một truy vấn cho cả danh sách thay vì mỗi người một truy vấn, nên màn
+     * kho nguồn lực với vài trăm nhân sự không còn tạo ra vài trăm lần đi lại CSDL.
+     *
+     * @return map staffId → phần trăm đỉnh; nhân sự không có việc vẫn có mặt với giá trị 0
+     */
+    public Map<Integer, BigDecimal> peakUtilizationOf(Collection<Integer> staffIds,
+                                                      LocalDate from, LocalDate to) {
+        Map<Integer, BigDecimal> result = new LinkedHashMap<>();
+        for (Integer id : staffIds) {
+            result.put(id, BigDecimal.ZERO);
+        }
+        if (staffIds.isEmpty()) {
+            return result;
+        }
+        Map<Integer, List<EffortInterval>> byStaff = new LinkedHashMap<>();
+        for (Task t : taskRepo.findPlannedWorkByStaffIds(staffIds, from, to)) {
+            BigDecimal rate = effortPercentOf(t.getPlannedHours(), t.getStartDate(), t.getDueDate());
+            if (rate.signum() <= 0 || t.getAssignedStaff() == null) {
+                continue;
+            }
+            byStaff.computeIfAbsent(t.getAssignedStaff().getStaffId(), k -> new ArrayList<>())
+                    .add(intervalOfTask(t, rate));
+        }
+        for (Map.Entry<Integer, List<EffortInterval>> e : byStaff.entrySet()) {
+            result.put(e.getKey(), peakOf(toSegments(e.getValue(), from, to)));
+        }
+        return result;
+    }
+
+    /**
+     * Phân loại một mức tải thành nhãn trạng thái mà các màn hình đang dùng.
+     * Gom về đây để "over" ở kho nguồn lực, ở bảng điều khiển và ở màn xung đột
+     * luôn cùng một định nghĩa.
+     */
+    public String utilizationStatus(BigDecimal peakPercent) {
+        if (peakPercent == null || peakPercent.signum() <= 0) {
+            return STATUS_AVAILABLE;
+        }
+        return peakPercent.compareTo(overAllocationThreshold()) > 0 ? STATUS_OVER : STATUS_ALLOCATED;
+    }
+
+    /** Mức tải này có bị coi là quá tải không. */
+    public boolean isOverAllocated(BigDecimal peakPercent) {
+        return peakPercent != null && peakPercent.compareTo(overAllocationThreshold()) > 0;
+    }
+
+    /**
+     * Kiểm tra việc nhận thêm một phần công suất có làm nhân sự vượt trần không.
+     *
+     * <p>Dùng ở bước Team Lead chọn ứng viên và bước Project Manager duyệt. Tại thời
+     * điểm đó dự án chưa có task nào nên đỉnh tải hiện tại có thể bằng 0; phần trăm
+     * đang được hỏi vì thế phải được cộng thêm vào thì phép kiểm tra mới có nghĩa.
+     *
+     * @param staffId         nhân sự đang xét
+     * @param from            đầu khoảng của yêu cầu
+     * @param to              cuối khoảng của yêu cầu
+     * @param additionalPercent phần công suất mà yêu cầu đang xin
+     * @return kết quả gồm đỉnh hiện tại, tổng sau khi cộng và kết luận vượt trần
+     */
+    public CapacityCheck checkCapacity(Integer staffId, LocalDate from, LocalDate to,
+                                       BigDecimal additionalPercent) {
+        BigDecimal peak = peakUtilization(staffId, from, to);
+        BigDecimal add = additionalPercent != null ? additionalPercent : BigDecimal.ZERO;
+        BigDecimal total = peak.add(add);
+        BigDecimal remaining = FULL_CAPACITY.subtract(peak);
+        if (remaining.signum() < 0) {
+            remaining = BigDecimal.ZERO;
+        }
+        return new CapacityCheck(peak, add, total, remaining,
+                total.compareTo(overAllocationThreshold()) > 0);
+    }
+
+    /**
+     * Kết quả một lần kiểm tra công suất. Các con số đã tính sẵn ở đây để DTO và
+     * giao diện chỉ việc hiển thị, không nơi nào phải làm phép trừ {@code 100 - used}.
+     *
+     * @param peakPercent      đỉnh tải hiện tại trong khoảng
+     * @param requestPercent   phần công suất đang được hỏi thêm
+     * @param totalPercent     tổng sau khi cộng
+     * @param remainingPercent phần còn trống so với trần, không âm
+     * @param overCapacity     tổng đã vượt ngưỡng quá tải hay chưa
+     */
+    public record CapacityCheck(BigDecimal peakPercent,
+                                BigDecimal requestPercent,
+                                BigDecimal totalPercent,
+                                BigDecimal remainingPercent,
+                                boolean overCapacity) {
     }
 
     /** Các đoạn vượt ngưỡng cho trước — dùng để dựng danh sách xung đột. */

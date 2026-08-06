@@ -47,4 +47,12 @@ public class ResourceInventoryDto {
      * thì không nhận phân bổ mới được.
      */
     private String status; // "available", "allocated", "over", "on_leave"
+
+    /**
+     * Phần công suất còn trống so với trần, do backend tính sẵn
+     * ({@code 100 - đỉnh tải}, không âm). Có mặt ở đây để giao diện chỉ việc hiển
+     * thị — mọi phép tính công suất đều thuộc về EffortCalculationService.
+     */
+    private int remainingPercent;
+
 }

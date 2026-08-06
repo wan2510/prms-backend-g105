@@ -46,4 +46,19 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     List<Task> findPlannedWorkByStaff(@Param("staffId") Integer staffId,
                                       @Param("from") LocalDate from,
                                       @Param("to") LocalDate to);
+
+    /**
+     * Cùng điều kiện như trên nhưng cho NHIỀU nhân sự trong một truy vấn — dùng khi
+     * dựng danh sách (kho nguồn lực, bảng điều khiển) để tránh mỗi người một lần
+     * đi lại CSDL.
+     */
+    @Query("SELECT t FROM Task t WHERE t.assignedStaff.staffId IN :staffIds "
+            + "AND t.deleted = false "
+            + "AND t.plannedHours IS NOT NULL "
+            + "AND t.startDate IS NOT NULL AND t.dueDate IS NOT NULL "
+            + "AND UPPER(t.status) NOT IN ('FULFILLED', 'CANCELLED') "
+            + "AND t.startDate <= :to AND t.dueDate >= :from")
+    List<Task> findPlannedWorkByStaffIds(@Param("staffIds") java.util.Collection<Integer> staffIds,
+                                         @Param("from") LocalDate from,
+                                         @Param("to") LocalDate to);
 }

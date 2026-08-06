@@ -2,6 +2,7 @@ package com.g105.prms_backend.service;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -38,13 +39,16 @@ public class TlTeamService {
     private final ConflictService conflictService;
     private final AzureDevOpsClient azure;
     private final CurrentUserService currentUser;
+    private final EffortCalculationService effortCalc;
 
     // ── đọc ─────────────────────────────────────────────────────────────
 
     public List<TlTeamMemberDto> listMembers() {
         Integer me = currentUser.getStaff().getStaffId();
-        return staffRepo.findTeamMembersByTeamLead(me).stream().map(s -> {
-            BigDecimal total = assignmentRepo.sumAllocationByStaff(s.getStaffId());
+        List<Staff> members = staffRepo.findTeamMembersByTeamLead(me);
+        Map<Integer, BigDecimal> peaks = peaksOf(members);
+        return members.stream().map(s -> {
+            BigDecimal total = peaks.getOrDefault(s.getStaffId(), BigDecimal.ZERO);
             List<String> projs = assignmentRepo.findActiveByStaff(s.getStaffId()).stream()
                     .filter(a -> a.getProject() != null)
                     .map(a -> a.getProject().getProjectName())
@@ -68,8 +72,10 @@ public class TlTeamService {
      */
     public List<TlTeamMemberDto> listStaffCandidates() {
         Integer me = currentUser.getStaff().getStaffId();
-        return staffRepo.findStaffCandidatesByTeamLead(me).stream().map(s -> {
-            BigDecimal total = assignmentRepo.sumAllocationByStaff(s.getStaffId());
+        List<Staff> members = staffRepo.findStaffCandidatesByTeamLead(me);
+        Map<Integer, BigDecimal> peaks = peaksOf(members);
+        return members.stream().map(s -> {
+            BigDecimal total = peaks.getOrDefault(s.getStaffId(), BigDecimal.ZERO);
             List<String> projs = assignmentRepo.findActiveByStaff(s.getStaffId()).stream()
                     .filter(a -> a.getProject() != null)
                     .map(a -> a.getProject().getProjectName())
@@ -179,5 +185,16 @@ public class TlTeamService {
             throw new AppException("Nhân sự này không thuộc team bạn phụ trách", HttpStatus.FORBIDDEN);
         }
         return staff;
+    }
+
+    /**
+     * Đỉnh tải theo ngày của cả danh sách trong một truy vấn — tránh mỗi thành viên
+     * một lần đi lại CSDL khi dựng bảng thành viên team.
+     */
+    private Map<Integer, BigDecimal> peaksOf(List<Staff> members) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        return effortCalc.peakUtilizationOf(
+                members.stream().map(Staff::getStaffId).collect(Collectors.toList()),
+                today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
     }
 }

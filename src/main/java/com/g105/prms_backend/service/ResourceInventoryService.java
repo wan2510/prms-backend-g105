@@ -1,10 +1,13 @@
 package com.g105.prms_backend.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
@@ -25,6 +28,15 @@ import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Kho nguồn lực: danh sách và chi tiết mức tải của nhân sự.
+ *
+ * <p>Trường {@code allocationPercent} trong {@code ResourceInventoryDto} và
+ * {@code ResourceDetailDto} giữ nguyên TÊN (frontend đang đọc) nhưng nay mang
+ * nghĩa <b>đỉnh tải theo ngày</b> (peak daily utilization) do
+ * {@link EffortCalculationService} tính, thay cho cách cộng dồn phần trăm
+ * allocation của mọi assignment bất kể ngày tháng như trước.
+ */
 @Service
 @RequiredArgsConstructor
 public class ResourceInventoryService {
@@ -34,22 +46,28 @@ public class ResourceInventoryService {
     private final UserAccountRepository userRepo;
     private final SkillsetRepository skillsetRepo;
     private final TeamRepository teamRepo;
+    private final EffortCalculationService effortCalc;
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-DD");
 
     public PaginatedResourceResponse getResources(String search, String status, String skill, String department, int page, int size) {
         List<Staff> allStaff = staffRepo.findAll();
 
+        // Đỉnh tải (peak daily utilization) của TOÀN BỘ danh sách trong một lượt gọi —
+        // trước đây mỗi nhân sự một truy vấn cộng dồn allocation (N+1).
+        LocalDate today = LocalDate.now();
+        Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
+                allStaff.stream().map(Staff::getStaffId).collect(Collectors.toList()),
+                today,
+                today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+
         // Chuyển đổi và tính toán dữ liệu
         List<ResourceInventoryDto> dtos = allStaff.stream().map(staff -> {
-            BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
-            int allocVal = (alloc != null) ? alloc.intValue() : 0;
+            BigDecimal peak = peaks.get(staff.getStaffId());
 
-            // Xác định trạng thái dựa trên % allocation thực tế
-            String calculatedStatus = "available";
-            if (allocVal > 100) calculatedStatus = "over";
-            else if (allocVal > 0) calculatedStatus = "allocated";
-            
+            // Xác định trạng thái dựa trên đỉnh tải theo ngày
+            String calculatedStatus = effortCalc.utilizationStatus(peak);
+
             // Giả lập trạng thái nghỉ phép nếu trạng thái nhân sự trong DB là OnLeave
             if ("ON_LEAVE".equalsIgnoreCase(staff.getStatus())) {
                 calculatedStatus = "on_leave";
@@ -73,7 +91,8 @@ public class ResourceInventoryService {
                 .department(staff.getTeam() != null ? staff.getTeam().getTeamName() : "Chưa gán Team")
                 .level(staff.getJobLevel() != null ? staff.getJobLevel().getName() : "Chưa xác định")
                 .skills(realSkills)
-                .allocationPercent(allocVal)
+                .allocationPercent(toPercent(peak))
+                .remainingPercent(remainingOf(peak))
                 .status(calculatedStatus)
                 .build();
         }).collect(Collectors.toList());
@@ -113,11 +132,10 @@ public class ResourceInventoryService {
         Staff staff = staffRepo.findById(id)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
 
-        BigDecimal alloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
-        int allocVal = (alloc != null) ? alloc.intValue() : 0;
+        BigDecimal peak = effortCalc.peakUtilizationFromToday(staff.getStaffId());
 
-        String calculatedStatus = allocVal > 100 ? "over" : (allocVal > 0 ? "allocated" : "available");
-        
+        String calculatedStatus = effortCalc.utilizationStatus(peak);
+
         String email = userRepo.findAll().stream()
                 .filter(u -> u.getStaff() != null && u.getStaff().getStaffId().equals(staff.getStaffId()))
                 .map(u -> u.getEmail())
@@ -145,7 +163,8 @@ public class ResourceInventoryService {
                 .email(email)
                 .department(staff.getTeam() != null ? staff.getTeam().getTeamName() : "Chưa gán")
                 .level(staff.getJobLevel() != null ? staff.getJobLevel().getName() : "Chưa xác định")
-                .allocationPercent(allocVal)
+                .allocationPercent(toPercent(peak))
+                .remainingPercent(remainingOf(peak))
                 .status(calculatedStatus)
                 .skills(realSkills)
                 .note(null) // DB không có cột lưu ghi chú nhân sự — trước đây bị hardcode 1 câu giả cho mọi người
@@ -169,10 +188,29 @@ public class ResourceInventoryService {
             .collect(Collectors.toList());
     }
 
+    /** Ép đỉnh tải về số nguyên vì DTO (do người khác phụ trách) đang khai báo {@code int}. */
+    private int toPercent(BigDecimal peak) {
+        return peak == null ? 0 : peak.setScale(0, RoundingMode.HALF_UP).intValue();
+    }
+
     public List<String> getDepartments() {
         // getResources() phía trên: field department = staff.getTeam().getTeamName())
         return teamRepo.findByDeletedFalseOrderByTeamName().stream()
             .map(t -> t.getTeamName())
             .collect(Collectors.toList());
+    }
+
+    /**
+     * Phần công suất còn trống so với trần, tính sẵn ở backend để giao diện không
+     * phải làm phép trừ {@code 100 - used} — phép trừ đó là quy tắc nghiệp vụ và
+     * chỉ được tồn tại ở tầng service.
+     */
+    private int remainingOf(java.math.BigDecimal peak) {
+        java.math.BigDecimal left = EffortCalculationService.FULL_CAPACITY
+                .subtract(peak != null ? peak : java.math.BigDecimal.ZERO);
+        if (left.signum() < 0) {
+            left = java.math.BigDecimal.ZERO;
+        }
+        return left.setScale(0, java.math.RoundingMode.HALF_UP).intValue();
     }
 }

@@ -44,5 +44,11 @@ public class AllocationDto {
      * đang trong khoảng, ENDED = đã qua ngày kết thúc. Tính sẵn ở BE để mọi màn
      * hình hiểu "đang chiếm chỗ" giống nhau.
      */
+    /**
+     * Phần công suất còn trống của nhân sự so với trần, do backend tính sẵn từ đỉnh
+     * tải theo ngày. Giao diện chỉ hiển thị, không được tự làm phép trừ 100 - used.
+     */
+    private int remainingPercent;
+
     private String status; // "ACTIVE", "UPCOMING", "ENDED"
 }

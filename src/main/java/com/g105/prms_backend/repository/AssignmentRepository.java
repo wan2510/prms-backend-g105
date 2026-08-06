@@ -26,16 +26,6 @@ public interface AssignmentRepository extends JpaRepository<Allocation, Long> {
             + "AND a.status IN ('Confirmed','Active') AND a.deleted = false")
     List<Allocation> findActiveByStaff(@Param("staffId") Integer staffId);
 
-    /**
-     * Tổng phần trăm công suất một nhân sự đang bị chiếm — con số dùng để cảnh báo
-     * "[Vượt công suất]" khi vượt 100% và để sinh conflict case.
-     * COALESCE trả 0 thay vì null khi nhân sự chưa có phân bổ nào, để bên gọi khỏi phải kiểm tra null.
-     *
-     * @return tổng allocationPercent của các phân bổ Confirmed/Active, 0 nếu không có
-     */
-    @Query("SELECT COALESCE(SUM(a.allocationPercent), 0) FROM Allocation a "
-            + "WHERE a.staff.staffId = :staffId AND a.status IN ('Confirmed','Active') AND a.deleted = false")
-    java.math.BigDecimal sumAllocationByStaff(@Param("staffId") Integer staffId);
 
     /**
      * Bức tranh tải "kể cả sắp tới": ngoài Confirmed/Active còn tính cả Proposed —
@@ -82,7 +72,7 @@ public interface AssignmentRepository extends JpaRepository<Allocation, Long> {
     /**
      * Trả lại công suất khi task hoàn thành: đóng các allocation gắn với task này
      * (CONFIRMED/ACTIVE -> COMPLETED) để chúng không còn được cộng vào
-     * sumAllocationByStaff nữa.
+     * đỉnh tải theo ngày nữa.
      *
      * Dùng native query vì entity Allocation KHÔNG map cột task_id (chỉ có FK
      * fk_alloc_task ở DB). 'COMPLETED' đã nằm sẵn trong chk_alloc_status nên
