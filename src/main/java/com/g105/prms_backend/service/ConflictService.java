@@ -61,6 +61,7 @@ public class ConflictService {
     private final VoteRepository voteRepo;                 // SCR-36
     private final ResolveWayRepository resolveWayRepo;     // SCR-36
     private final EffortCalculationService effortCalc;     // nguồn duy nhất của mọi con số tải
+    private final NotificationService notifications;       // FT-22
 
     private static final Set<String> VALID_CONFLICT_TYPES = Set.of(
         "OVER_ALLOCATION", "SCHEDULE_OVERLAP", "SKILL_MISMATCH", "LEAVE_CONFLICT", "OTHER");
@@ -84,6 +85,36 @@ public class ConflictService {
         return assignmentRepo.findActiveByStaff(staffId).stream()
             .map(a -> a.getProject().getProjectName())
             .distinct().collect(Collectors.toList());
+    }
+
+    // ── FT-22: xác định các bên cần báo cho một conflict ────────────────
+    // Dùng lại đúng query của involvedProjects() để không thêm truy vấn mới.
+
+    /** PM sở hữu các dự án mà nhân sự đang được phân bổ. */
+    private List<Integer> involvedPmStaffIds(Integer staffId) {
+        return assignmentRepo.findActiveByStaff(staffId).stream()
+            .map(a -> a.getProject().getOwnerPm())
+            .filter(pm -> pm != null)
+            .map(Staff::getStaffId)
+            .distinct().collect(Collectors.toList());
+    }
+
+    /** Team Lead quản lý nhân sự (có thể null nếu nhân sự chưa gắn phòng ban). */
+    private Integer teamLeadStaffId(Staff staff) {
+        if (staff == null || staff.getTeam() == null || staff.getTeam().getTeamLead() == null) {
+            return null;
+        }
+        return staff.getTeam().getTeamLead().getStaffId();
+    }
+
+    /** UC-31 — báo RM (toàn bộ) và PM các dự án liên quan khi có conflict mới. */
+    private void notifyConflictCreated(Conflict c) {
+        Staff staff = c.getStaff();
+        String title = "Xung đột phân bổ mới: " + staff.getFullName();
+        String msg = c.getDescription();
+        notifications.notifyRole("RESOURCE_MANAGER", NotificationService.EVT_CONFLICT_CREATED, title, msg);
+        notifications.notifyStaffIds(involvedPmStaffIds(staff.getStaffId()),
+            NotificationService.EVT_CONFLICT_CREATED, title, msg);
     }
 
     private void audit(String action, Conflict c, String oldValue, String newValue) {
@@ -293,6 +324,18 @@ public class ConflictService {
             .responseStatus("Pending")
             .build();
         proposalRepo.save(p);
+
+        // UC-34 — báo các bên còn lại là có phương án mới để bỏ phiếu (UC-35).
+        Staff subject = c.getStaff();
+        String title = "Có phương án giải quyết mới cần bỏ phiếu";
+        String msg = "Xung đột của " + subject.getFullName() + ": phương án \""
+            + p.getOptionType() + "\" vừa được đề xuất. Vào màn Resolve Way để bỏ phiếu.";
+        notifications.notifyRole("RESOURCE_MANAGER", NotificationService.EVT_RESOLUTION_PROPOSED, title, msg);
+        notifications.notifyRole("DIRECTOR", NotificationService.EVT_RESOLUTION_PROPOSED, title, msg);
+        notifications.notifyStaffIds(involvedPmStaffIds(subject.getStaffId()),
+            NotificationService.EVT_RESOLUTION_PROPOSED, title, msg);
+        notifications.notifyStaff(teamLeadStaffId(subject),
+            NotificationService.EVT_RESOLUTION_PROPOSED, title, msg);
     }
 
     /**
@@ -321,6 +364,24 @@ public class ConflictService {
             .comment(req.getComment())
             .build();
         voteRepo.save(v);
+
+        // UC-35 — báo RM để chốt quyết định cuối (UC-37).
+        //
+        // BR-02 định nghĩa đồng thuận là "majority of the case's stakeholders", nhưng
+        // code chưa có danh sách stakeholder của case nên không tính được majority.
+        // Ở đây báo RM kèm số phiếu hiện tại mỗi khi có phiếu Duyệt — thà báo dư còn
+        // hơn tự đặt ngưỡng sai. Khi BR-02 được hiện thực thì siết lại điều kiện này.
+        if ("APPROVE".equals(toUiDecision(v.getDecision()))) {
+            var votes = voteRepo.findByProposal_ProposalId(proposalId);
+            long approve = votes.stream()
+                .filter(x -> "APPROVE".equals(toUiDecision(x.getDecision()))).count();
+            notifications.notifyRole("RESOURCE_MANAGER",
+                NotificationService.EVT_RESOLUTION_ACCEPTED,
+                "Phương án giải quyết có thêm phiếu duyệt",
+                "Xung đột của " + c.getStaff().getFullName() + ": phương án \""
+                    + p.getOptionType() + "\" đang có " + approve + "/" + votes.size()
+                    + " phiếu duyệt. Kiểm tra xem đã đủ đồng thuận để chốt chưa (UC-37).");
+        }
     }
 
     // ── Ánh xạ phiếu bầu UI (APPROVE/REJECT) ↔ DB chk_vote_decision (AGREE/DISAGREE/ABSTAIN) ──
@@ -530,6 +591,7 @@ public class ConflictService {
                     .build();
 
                 conflictRepo.save(newCase);
+                notifyConflictCreated(newCase);   // UC-31
             }
         }
     }
@@ -557,6 +619,7 @@ public class ConflictService {
             .description(description)
             .build();
         conflictRepo.save(newCase);
+        notifyConflictCreated(newCase);   // UC-31
     }
 
     @Transactional
@@ -573,6 +636,7 @@ public class ConflictService {
         var saved = conflictRepo.save(newCase);
 
         audit("CREATE", saved, null, "{\"source\":\"StaffRaisedFlag\",\"conflictType\":\"" + type + "\"}");
+        notifyConflictCreated(saved);   // UC-31
 
         return toDto(saved);
     }

@@ -40,6 +40,7 @@ public class TlTeamService {
     private final AzureDevOpsClient azure;
     private final CurrentUserService currentUser;
     private final EffortCalculationService effortCalc;
+    private final NotificationService notificationService;
 
     // ── đọc ─────────────────────────────────────────────────────────────
 
@@ -138,6 +139,13 @@ public class TlTeamService {
                 .deleted(false)
                 .build();
         a = assignmentRepo.save(a);
+
+        // FT-22: thông báo in-app cho staff vừa được phân công
+        notificationService.notifyStaff(staff.getStaffId(), NotificationService.EVT_ASSIGNMENT,
+                "Bạn được phân công vào dự án mới",
+                "Bạn được gán vào dự án \"" + project.getProjectName() + "\" ("
+                        + req.getAllocationPercent() + "%) từ " + req.getStartDate()
+                        + " đến " + req.getEndDate() + ".");
 
         // GBR-01: phát hiện over-allocation ngay sau khi gán
         conflictService.checkAndCreateConflictCase(staff.getStaffId());

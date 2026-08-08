@@ -54,6 +54,18 @@ public interface UserAccountRepository extends JpaRepository<Account, Integer> {
     long countByRole_CodeAndStatusAndDeletedFalse(String roleCode, String status);
 
     /**
+     * FT-22 — người nhận thông báo theo vai trò (RM, DIRECTOR, HR...).
+     *
+     * Gửi cho MỌI tài khoản còn dùng được của vai trò đó: docs chỉ nói "notifies RM"
+     * chứ không chỉ định RM nào, và bỏ sót một người là mất thông tin nghiệp vụ.
+     * Lọc sẵn status ACTIVE để không đẩy thông báo vào tài khoản đã khoá/nghỉ.
+     */
+    @Query("SELECT ua FROM Account ua JOIN FETCH ua.role "
+            + "WHERE ua.role.code = :roleCode AND ua.status = :status AND ua.deleted = false")
+    List<Account> findActiveByRoleCode(@Param("roleCode") String roleCode,
+                                       @Param("status") String status);
+
+    /**
      * UC-13 — accounts created within a date range ("Newly Created" filter for
      * the new-staff export), joined with their staff profile.
      *

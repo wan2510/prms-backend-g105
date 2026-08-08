@@ -38,6 +38,7 @@ public class EscalationService {
     private final AssignmentRepository assignmentRepo;
     private final UserAccountRepository userRepo;
     private final AuditLogRepository auditLogRepo;
+    private final NotificationService notifications;       // FT-22
 
     private Account currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -64,6 +65,32 @@ public class EscalationService {
             .oldValue(oldValue)
             .newValue(newValue)
             .build());
+    }
+
+    /**
+     * UC-37 — báo kết quả cho PM, Team Lead và Giám đốc.
+     *
+     * PM lấy theo các dự án nhân sự đang được phân bổ (cùng cách
+     * ConflictService xác định bên liên quan); TL lấy qua phòng ban của nhân sự.
+     */
+    private void notifyOutcome(EscalationCase e, String title, String detail) {
+        Conflict c = e.getConflictCase();
+        if (c == null || c.getStaff() == null) return;
+        Staff subject = c.getStaff();
+        String msg = "Xung đột của " + subject.getFullName() + ": " + detail;
+
+        List<Integer> pmIds = assignmentRepo.findActiveByStaff(subject.getStaffId()).stream()
+            .map(a -> a.getProject().getOwnerPm())
+            .filter(pm -> pm != null)
+            .map(Staff::getStaffId)
+            .distinct().collect(Collectors.toList());
+
+        notifications.notifyStaffIds(pmIds, NotificationService.EVT_ESCALATION_DECIDED, title, msg);
+        if (subject.getTeam() != null && subject.getTeam().getTeamLead() != null) {
+            notifications.notifyStaff(subject.getTeam().getTeamLead().getStaffId(),
+                NotificationService.EVT_ESCALATION_DECIDED, title, msg);
+        }
+        notifications.notifyRole("DIRECTOR", NotificationService.EVT_ESCALATION_DECIDED, title, msg);
     }
 
     private EscalationDto toDto(EscalationCase e) {
@@ -104,6 +131,14 @@ public class EscalationService {
         var saved = escalationRepo.save(e);
 
         audit("ESCALATE", saved, null, "{\"recommendedOption\":\"" + req.getRecommendedOption() + "\"}");
+
+        // UC-36 — Director được báo trực tiếp để đề xuất/bỏ phiếu.
+        notifications.notifyRole("DIRECTOR", NotificationService.EVT_CONFLICT_ESCALATED,
+            "Xung đột được đẩy lên Giám đốc",
+            "Xung đột của " + c.getStaff().getFullName()
+                + " chưa đạt đồng thuận. RM đề xuất: " + req.getRecommendedOption()
+                + ". Cần quyết định của Giám đốc.");
+
         return toDto(saved);
     }
 
@@ -173,6 +208,7 @@ public class EscalationService {
         var saved = escalationRepo.save(e);
 
         audit("APPROVE", saved, null, "{\"directorDecision\":\"" + req.getDecisionText().replace("\"", "'") + "\"}");
+        notifyOutcome(saved, "Giám đốc đã ra quyết định", req.getDecisionText());   // UC-37
         return toDto(saved);
     }
 
@@ -197,6 +233,7 @@ public class EscalationService {
         audit("UPDATE", saved,
             "{\"status\":\"" + oldStatus + "\"}",
             "{\"status\":\"CLOSED\",\"implementationNotes\":\"" + req.getImplementationNotes().replace("\"", "'") + "\"}");
+        notifyOutcome(saved, "Xung đột đã được xử lý xong", req.getImplementationNotes());   // UC-37
         return toDto(saved);
     }
 }

@@ -32,6 +32,7 @@ public class LeaveRequestService {
     private final CurrentUserService currentUser;
     private final AuditService audit;
     private final ConflictService conflictService;
+    private final NotificationService notifications;       // FT-22
 
     private LeaveRequestDto toDto(LeaveRequest l) {
         return LeaveRequestDto.builder()
@@ -210,6 +211,13 @@ public class LeaveRequestService {
         audit.log(currentUser.getAccount(), "LeaveRequest", id, "DECISION",
                 "{\"status\":\"" + old + "\"}", "{\"status\":\"" + l.getStatus() + "\"}");
 
+        // FT-22 — báo người nộp đơn; trước đây họ phải tự vào xem mới biết kết quả.
+        notifications.notifyStaff(l.getStaff().getStaffId(), NotificationService.EVT_LEAVE_DECIDED,
+                approve ? "Đơn nghỉ phép đã được duyệt" : "Đơn nghỉ phép bị từ chối",
+                "Đơn nghỉ " + l.getStartDate() + " → " + l.getEndDate() + ": "
+                        + (approve ? "ĐÃ DUYỆT" : "TỪ CHỐI")
+                        + (l.getDecisionReason() != null ? ". Lý do: " + l.getDecisionReason() : "."));
+
         // approval succeeds, but warn about overlapping confirmed assignments
         String warning = null;
         List<LeaveDecisionResponse.AffectedAssignment> affected = List.of();
@@ -281,6 +289,19 @@ public class LeaveRequestService {
 
         audit.log(currentUser.getAccount(), "LeaveRequest", id, "REOPEN",
                 "{\"status\":\"" + old + "\"}", "{\"status\":\"PENDING\"}");
+
+        // FT-22 — đơn quay lại PENDING: báo cả người nộp lẫn TL phải duyệt lại.
+        Staff owner = l.getStaff();
+        String title = "Đơn nghỉ phép được yêu cầu xem xét lại";
+        String msg = "Đơn nghỉ " + l.getStartDate() + " → " + l.getEndDate()
+                + " của " + owner.getFullName() + " quay lại trạng thái chờ duyệt. "
+                + l.getDecisionReason();
+        notifications.notifyStaff(owner.getStaffId(),
+                NotificationService.EVT_LEAVE_REOPENED, title, msg);
+        if (owner.getTeam() != null && owner.getTeam().getTeamLead() != null) {
+            notifications.notifyStaff(owner.getTeam().getTeamLead().getStaffId(),
+                    NotificationService.EVT_LEAVE_REOPENED, title, msg);
+        }
         return toDto(l);
     }
 
