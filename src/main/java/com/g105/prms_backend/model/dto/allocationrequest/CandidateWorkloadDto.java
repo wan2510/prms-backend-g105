@@ -30,6 +30,12 @@ public class CandidateWorkloadDto {
 
     private Integer staffId;
     private String fullName;
+    /**
+     * Mã nhân viên — cần thiết vì hai người CÙNG TÊN là chuyện bình thường, và khi
+     * đó danh sách chọn hiện hai dòng chữ y hệt nhau, Department Lead không có cách
+     * nào biết mình đang chọn ai.
+     */
+    private String employeeCode;
     private String jobPositionName;
     private String jobLevelName;
 

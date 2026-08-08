@@ -57,9 +57,7 @@ public class ResourceInventoryService {
         // trước đây mỗi nhân sự một truy vấn cộng dồn allocation (N+1).
         LocalDate today = LocalDate.now();
         Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
-                allStaff.stream().map(Staff::getStaffId).collect(Collectors.toList()),
-                today,
-                today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+                allStaff.stream().map(Staff::getStaffId).collect(Collectors.toList()));
 
         // Chuyển đổi và tính toán dữ liệu
         List<ResourceInventoryDto> dtos = allStaff.stream().map(staff -> {

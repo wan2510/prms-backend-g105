@@ -100,6 +100,10 @@ public class TaskService {
         Project project = requireOwnedProject(req.getProjectId());
 
         requireUsableSchedule(req.getStartDate(), req.getDueDate());
+        // Quy đổi ngay để LẤY LUẬT KIỂM TRA: hàm ném lỗi nếu số giờ vượt sức một
+        // người trong khoảng đã chọn. Không lưu phần trăm — effort của task luôn
+        // được tính lại từ giờ + ngày, đây chỉ là chốt chặn đầu vào.
+        effortCalc.taskPercentFromHours(req.getPlannedHours(), req.getStartDate(), req.getDueDate());
 
         Task task = Task.builder()
                 .project(project)
@@ -152,6 +156,9 @@ public class TaskService {
                             + "không chiếm nguồn lực và sẽ báo nhân sự đang rảnh.",
                     HttpStatus.BAD_REQUEST);
         }
+        // Kiểm tra trên GIÁ TRỊ SAU KHI SỬA, không phải trên req: đổi mỗi hạn hoàn
+        // thành mà giữ nguyên số giờ cũng có thể đẩy task vượt trần.
+        effortCalc.taskPercentFromHours(task.getPlannedHours(), task.getStartDate(), task.getDueDate());
 
         if (req.isSyncToAzure() && task.getAzureWorkItemId() != null) {
             pushToAzureSafe(task, /* create */ false);

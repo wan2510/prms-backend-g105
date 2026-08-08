@@ -22,6 +22,8 @@ public class AssignmentService {
 
     private final AssignmentRepository assignmentRepo;
     private final StaffMemberRepository staffRepo;
+    /** Nguồn duy nhất sinh ra phần trăm phân bổ; service này không tự nhân chia. */
+    private final EffortCalculationService effortCalc;
 
     @Transactional
     public void updateAssignment(Long assignmentId, UpdateAssignmentRequest req) {
@@ -34,8 +36,11 @@ public class AssignmentService {
         if (req.getEndDate() != null) {
             assignment.setEndDate(req.getEndDate());
         }
-        if (req.getAllocationPercent() != null) {
-            assignment.setAllocationPercent(req.getAllocationPercent());
+        // Quy đổi SAU khi đã áp ngày mới: phần trăm phụ thuộc vào số ngày công của
+        // khoảng cuối cùng, tính trước sẽ dùng nhầm khoảng cũ.
+        if (req.getPlannedHours() != null) {
+            assignment.setAllocationPercent(effortCalc.reservationPercentFromHours(
+                    req.getPlannedHours(), assignment.getStartDate(), assignment.getEndDate()));
         }
         assignment.setUpdatedAt(OffsetDateTime.now());
         assignmentRepo.save(assignment);

@@ -43,7 +43,18 @@ public class AllocationRequestDto {
     private List<Integer> requiredSkillIds;
     private List<String> requiredSkillNames;
     private Integer quantity;
+    /**
+     * Phần công suất giữ chỗ cho một người, đơn vị phần trăm mỗi ngày công.
+     * Là giá trị hệ thống TỰ SINH từ {@link #plannedHours} — không nhận từ form.
+     */
     private BigDecimal effortPercent;
+    /**
+     * Số giờ kế hoạch tương ứng với {@link #effortPercent}, suy ngược ra từ phần
+     * trăm và khoảng ngày. Cột giờ không tồn tại trong schema (chỉ lưu phần trăm),
+     * nên giá trị này được tính lại mỗi lần trả về để màn hình sửa điền đúng ô số
+     * giờ mà người dùng đã nhập lúc tạo.
+     */
+    private BigDecimal plannedHours;
     private LocalDate startDate;
     private LocalDate endDate;
     private String status;

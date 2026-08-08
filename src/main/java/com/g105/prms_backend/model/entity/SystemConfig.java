@@ -74,6 +74,29 @@ public class SystemConfig {
     @Column(name = "updated_by", length = 100)
     private String updatedBy;
 
+    // ── Tham số của mô hình tính effort ─────────────────────────────────
+    // Ba con số dưới đây trước đây nằm trong application.properties, tức muốn đổi
+    // phải sửa file rồi khởi động lại máy chủ. Đưa xuống DB để ADMIN tự chỉnh trên
+    // giao diện, vì chúng là quy ước NGHIỆP VỤ của từng doanh nghiệp chứ không phải
+    // thông số kỹ thuật của lần triển khai. Cả ba đều NULLable: null nghĩa là chưa
+    // ai chỉnh, hệ thống dùng giá trị mặc định trong application.properties.
+
+    /**
+     * Số giờ làm việc tiêu chuẩn của một ngày công — chính là số 8 ở mẫu số trong
+     * công thức effort = giờ kế hoạch / (số ngày công × số giờ chuẩn) × 100.
+     * Doanh nghiệp làm 7 giờ/ngày hay 6 giờ/ngày chỉ cần đổi ở đây.
+     */
+    @Column(name = "standard_hours_per_day")
+    private Integer standardHoursPerDay;
+
+    /** Ngưỡng coi là quá tải, đơn vị phần trăm mỗi ngày công. */
+    @Column(name = "over_allocation_threshold")
+    private Integer overAllocationThreshold;
+
+    /** Độ dài cửa sổ nhìn tới trước khi tính đỉnh tải, đơn vị ngày. */
+    @Column(name = "planning_horizon_days")
+    private Integer planningHorizonDays;
+
     /**
      * Ba cột dưới đây là di sản của thiết kế "bảng cấu hình dạng key-value"
      * và đều là NOT NULL, nên prePersist phải điền giá trị mặc định

@@ -416,8 +416,7 @@ public class ConflictService {
         LocalDate today = LocalDate.now();
         // Một truy vấn cho cả trung tâm thay vì mỗi nhân sự một lần đi lại CSDL.
         Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
-            allStaff.stream().map(Staff::getStaffId).collect(Collectors.toList()),
-            today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+            allStaff.stream().map(Staff::getStaffId).collect(Collectors.toList()));
 
         long available = 0;
         long allocated = 0;
@@ -464,8 +463,7 @@ public class ConflictService {
         List<Staff> shown = staffRepo.findAll().stream().limit(10).collect(Collectors.toList());
         LocalDate today = LocalDate.now();
         Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
-            shown.stream().map(Staff::getStaffId).collect(Collectors.toList()),
-            today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+            shown.stream().map(Staff::getStaffId).collect(Collectors.toList()));
 
         return shown.stream().map(staff -> {
             String status = effortCalc.utilizationStatus(
