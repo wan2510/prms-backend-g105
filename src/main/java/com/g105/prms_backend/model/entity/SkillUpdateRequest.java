@@ -126,7 +126,7 @@ public class SkillUpdateRequest {
 
     // ── Audit / soft delete (Soft Deletion Policy, TDS) ─────────────────
 
-    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
+    @Column(name = "deleted", nullable = false, columnDefinition = "bit default 0")
     private boolean deleted;
 
     @Column(name = "created_at", nullable = false)

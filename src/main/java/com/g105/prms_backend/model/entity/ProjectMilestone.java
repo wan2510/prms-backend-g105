@@ -73,7 +73,7 @@ public class ProjectMilestone {
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
-    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
+    @Column(name = "deleted", nullable = false, columnDefinition = "bit default 0")
     private boolean deleted;
 
     @Column(name = "created_at", nullable = false)

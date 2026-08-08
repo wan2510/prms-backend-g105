@@ -60,7 +60,7 @@ public class ProjectScope {
     @Column(name = "notes", length = 500)
     private String notes;
 
-    @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
+    @Column(name = "deleted", nullable = false, columnDefinition = "bit default 0")
     private boolean deleted;
 
     /**

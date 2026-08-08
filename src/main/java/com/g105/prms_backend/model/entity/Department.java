@@ -46,7 +46,7 @@ public class Department {
     @Column(name = "description", length = 500)
     private String description;
 
-    @Column(name = "is_deleted", nullable = false, columnDefinition = "bit not null default 0")
+    @Column(name = "is_deleted", nullable = false, columnDefinition = "bit default 0")
     private boolean deleted;
 
     /** Mã team; tự sinh dạng DEP-xxxxxxxx nếu không nhập, vì cột là NOT NULL. */
