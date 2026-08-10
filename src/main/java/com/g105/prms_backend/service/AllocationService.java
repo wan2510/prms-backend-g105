@@ -39,11 +39,9 @@ public class AllocationService {
         LocalDate now = LocalDate.now();
         String needle = (search != null && !search.isBlank()) ? search.trim().toLowerCase() : null;
         // Đỉnh tải của mọi nhân sự trong MỘT truy vấn, tránh mỗi dòng một lần đi lại CSDL.
-        java.time.LocalDate horizonFrom = java.time.LocalDate.now();
         java.util.Map<Integer, java.math.BigDecimal> peaks = effortCalc.peakUtilizationOf(
                 assignmentRepo.findAll().stream().filter(x -> !x.isDeleted())
-                        .map(x -> x.getStaff().getStaffId()).distinct().collect(Collectors.toList()),
-                horizonFrom, horizonFrom.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+                        .map(x -> x.getStaff().getStaffId()).distinct().collect(Collectors.toList()));
         return assignmentRepo.findAll().stream()
                 .filter(a -> !a.isDeleted())
                 .filter(a -> projectId == null || projectId.equals(a.getProject().getProjectId()))
@@ -87,8 +85,7 @@ public class AllocationService {
         // allocationPercent của mọi phân công nên một người có 4 dự án nối tiếp
         // nhau vẫn bị báo 200% dù chưa ngày nào làm quá 50%.
         Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
-                allStaff.stream().map(s -> s.getStaffId()).collect(Collectors.toList()),
-                today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+                allStaff.stream().map(s -> s.getStaffId()).collect(Collectors.toList()));
 
         return allStaff.stream().map(staff -> {
             BigDecimal peak = peaks.getOrDefault(staff.getStaffId(), BigDecimal.ZERO);
@@ -101,6 +98,8 @@ public class AllocationService {
                             .projectName(a.getProject().getProjectName())
                             .allocationPercent(
                                     a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
+                            .plannedHours(effortCalc.plannedHoursOf(
+                                    a.getAllocationPercent(), a.getStartDate(), a.getEndDate()))
                             .startDate(a.getStartDate() != null ? a.getStartDate().format(FORMATTER) : "")
                             .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
                             .build())

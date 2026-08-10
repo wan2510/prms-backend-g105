@@ -128,10 +128,14 @@ public class TlTeamService {
         Project project = projectRepo.findById(req.getProjectId())
                 .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
 
+        // Tỉ lệ phân bổ được SINH RA từ số giờ kế hoạch, không nhận từ form.
+        java.math.BigDecimal percent = effortCalc.reservationPercentFromHours(
+                req.getPlannedHours(), req.getStartDate(), req.getEndDate());
+
         Allocation a = Allocation.builder()
                 .staff(staff)
                 .project(project)
-                .allocationPercent(BigDecimal.valueOf(req.getAllocationPercent()))
+                .allocationPercent(percent)
                 .startDate(req.getStartDate())
                 .endDate(req.getEndDate())
                 .status("Active")
@@ -156,7 +160,7 @@ public class TlTeamService {
                 && azureProjectId != null && !azureProjectId.isBlank()) {
             try {
                 azure.createWorkItem(azureProjectId, "Task",
-                        "Phân công: " + staff.getFullName() + " (" + req.getAllocationPercent() + "%)",
+                        "Phân công: " + staff.getFullName() + " (" + percent + "%)",
                         "PRMS assignment " + req.getStartDate() + " → " + req.getEndDate());
                 a.setAzureSyncStatus("SYNCED");
             } catch (Exception e) {
@@ -200,9 +204,7 @@ public class TlTeamService {
      * một lần đi lại CSDL khi dựng bảng thành viên team.
      */
     private Map<Integer, BigDecimal> peaksOf(List<Staff> members) {
-        java.time.LocalDate today = java.time.LocalDate.now();
         return effortCalc.peakUtilizationOf(
-                members.stream().map(Staff::getStaffId).collect(Collectors.toList()),
-                today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+                members.stream().map(Staff::getStaffId).collect(Collectors.toList()));
     }
 }

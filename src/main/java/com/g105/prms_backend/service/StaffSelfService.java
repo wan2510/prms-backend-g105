@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.dashboard.StaffDashboardDto;
+import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.dto.staffself.MyAssignmentDto;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.SkillUpdateRequestRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -30,11 +32,39 @@ public class StaffSelfService {
     private final UserAccountRepository userRepo;
     private final EffortCalculationService effortCalc;
 
-    private Integer currentStaffId() {
+    private Staff currentStaff() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         var account = userRepo.findByUsernameAndDeletedFalse(username)
                 .orElseThrow(() -> new AppException("Không tìm thấy tài khoản người dùng", HttpStatus.UNAUTHORIZED));
-        return account.getStaff().getStaffId();
+        return account.getStaff();
+    }
+
+    private Integer currentStaffId() {
+        return currentStaff().getStaffId();
+    }
+
+    /**
+     * Dải tải theo thời gian của CHÍNH người đăng nhập.
+     *
+     * <p>Vì sao cần endpoint riêng: các timeline hiện có nằm dưới /api/conflicts và
+     * đòi role quản lý (RM/PM/TL/HR/DIRECTOR) cùng một staffId tuỳ ý — nhân viên
+     * không gọi được, nên trước đây họ chỉ thấy danh sách task mà không thấy mình
+     * bận bao nhiêu. Ở đây staffId lấy từ phiên đăng nhập nên không có đường xem
+     * tải của người khác.
+     *
+     * @param from mốc đầu; mặc định đầu tháng hiện tại để nhìn được cả phần đã qua
+     * @param to   mốc cuối; mặc định 3 tháng sau mốc đầu
+     * @throws AppException khi khoảng thời gian đảo ngược
+     */
+    public StaffEffortTimelineDto getMyEffortTimeline(LocalDate from, LocalDate to) {
+        Staff me = currentStaff();
+        LocalDate f = from != null ? from : LocalDate.now().withDayOfMonth(1);
+        LocalDate t = to != null ? to : f.plusMonths(3);
+        if (t.isBefore(f)) {
+            throw new AppException("Khoảng thời gian không hợp lệ: ngày kết thúc trước ngày bắt đầu",
+                    HttpStatus.BAD_REQUEST);
+        }
+        return effortCalc.timelineOf(me, f, t);
     }
 
     public List<MyAssignmentDto> getMyAssignments() {

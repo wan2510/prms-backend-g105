@@ -131,6 +131,23 @@ public class AllocationRequestService {
             lines.add(legacy);
         }
 
+        // Một task chỉ được giao cho ĐÚNG MỘT người, nên yêu cầu gắn vào task cũng chỉ
+        // được xin một người. Nếu cho xin nhiều, hệ thống sẽ sinh nhiều allocation cùng
+        // trỏ vào một task và giờ kế hoạch của task không còn chia được cho ai — %effort
+        // mất nghĩa ngay tại gốc. Cần nhiều người thì để trống ô Task: yêu cầu ở phạm vi
+        // dự án vẫn nhận số lượng tuỳ ý.
+        if (task != null) {
+            int totalPeople = lines.stream()
+                    .mapToInt(l -> (l.getQuantity() == null || l.getQuantity() < 1) ? 1 : l.getQuantity())
+                    .sum();
+            if (totalPeople != 1 || lines.size() != 1) {
+                throw new AppException(
+                        "Yêu cầu gắn với một task chỉ được xin đúng 1 người (một task chỉ giao cho một người). "
+                                + "Cần nhiều người thì bỏ chọn Task để xin ở phạm vi dự án.",
+                        HttpStatus.BAD_REQUEST);
+            }
+        }
+
         // 1 dòng cần N người => tách thành N AllocationRequest (mỗi cái 1 người) để
         // TL gán từng người và PM duyệt từng request. Không cần lưu List/đổi schema.
         AllocationRequest first = null;
@@ -144,9 +161,12 @@ public class AllocationRequestService {
             Staff tl = line.getAssignedTlStaffId() != null
                     ? resolveTeamLead(line.getAssignedTlStaffId()) : defaultTl;
 
-            BigDecimal effort = line.getEffortPercent() != null
-                    ? line.getEffortPercent() : req.getEffortPercent();
-            validateEffortPercent(effort);
+            // %effort KHÔNG do người dùng nhập: quy đổi từ số giờ kế hoạch của dòng
+            // (hoặc giờ chung của yêu cầu) theo đúng công thức dùng cho task.
+            BigDecimal hours = line.getPlannedHours() != null
+                    ? line.getPlannedHours() : req.getPlannedHours();
+            BigDecimal effort = effortCalc.reservationPercentFromHours(
+                    hours, req.getStartDate(), req.getEndDate());
 
             int qty = (line.getQuantity() == null || line.getQuantity() < 1) ? 1 : line.getQuantity();
             for (int i = 0; i < qty; i++) {
@@ -218,8 +238,8 @@ public class AllocationRequestService {
         if (req.getEndDate().isBefore(req.getStartDate())) {
             throw new AppException("Ngày kết thúc phải >= ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
-        BigDecimal effort = req.getEffortPercent();
-        validateEffortPercent(effort);
+        BigDecimal effort = effortCalc.reservationPercentFromHours(
+                req.getPlannedHours(), req.getStartDate(), req.getEndDate());
 
         Task task = req.getTaskId() != null ? taskRepo.findById(req.getTaskId()).orElse(null) : null;
         if (task != null && task.getProject() != null
@@ -384,22 +404,48 @@ public class AllocationRequestService {
         Staff candidate = staffRepo.findById(candidateStaffId)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
 
-        // Không gửi trùng 1 người cho 2 yêu cầu còn hiệu lực của cùng dự án
-        // (1 yêu cầu N người đã tách thành N dòng nên mỗi dòng phải là 1 người khác nhau).
-        boolean dupInProject = reqRepo
+        // Chặn double-booking trong CÙNG dự án — nhưng chỉ khi KHOẢNG THỜI GIAN GIAO
+        // NHAU. Luật cũ chặn theo trạng thái yêu cầu (REVIEWED/ALLOCATED/FULFILLED)
+        // mà bỏ qua thời gian, nên một người từng làm xong việc hồi tháng 4 sẽ bị cấm
+        // nhận việc mới của chính dự án đó mãi mãi: trạng thái yêu cầu là dấu mốc vòng
+        // đời, nó ở lại ALLOCATED vĩnh viễn kể cả khi công việc đã hoàn thành và công
+        // suất đã được trả lại. Thứ thật sự giữ chỗ là dòng allocation, và dòng đó có
+        // trạng thái riêng (CONFIRMED/ACTIVE -> COMPLETED).
+        //
+        // Hai chốt tách rời vì hai nguồn giữ chỗ khác bản chất:
+        //   (1) yêu cầu khác đang chờ PM duyệt — chưa sinh allocation nên phép kiểm
+        //       tra theo allocation không nhìn thấy;
+        //   (2) allocation đang hiệu lực — đúng luật mà bước PM duyệt áp dụng, kiểm
+        //       ngay ở đây để TL không gửi lên một người mà PM chắc chắn không duyệt được.
+        AllocationRequest pending = reqRepo
                 .findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(ar.getProject().getProjectId())
                 .stream()
                 .filter(o -> !o.getId().equals(ar.getId()))
+                .filter(o -> "REVIEWED".equals(up(o.getStatus())))
                 .filter(o -> o.getRequestedStaff() != null
                         && o.getRequestedStaff().getStaffId().equals(candidate.getStaffId()))
-                .anyMatch(o -> {
-                    String s = up(o.getStatus());
-                    return s.equals("REVIEWED") || s.equals("ALLOCATED") || s.equals("FULFILLED");
-                });
-        if (dupInProject) {
+                .filter(o -> overlaps(o.getStartDate(), o.getEndDate(), ar.getStartDate(), ar.getEndDate()))
+                .findFirst().orElse(null);
+        if (pending != null) {
             throw new AppException(
-                    candidate.getFullName() + " đã được gửi/phân bổ cho một yêu cầu khác của dự án này. "
-                            + "Hãy chọn nhân sự khác.",
+                    candidate.getFullName() + " đang chờ PM duyệt ở yêu cầu #" + pending.getId()
+                            + " của dự án này (" + pending.getStartDate() + " → " + pending.getEndDate()
+                            + "), trùng thời gian với yêu cầu bạn đang xử lý. "
+                            + "Hãy chọn người khác, hoặc đợi PM quyết định yêu cầu kia.",
+                    HttpStatus.CONFLICT);
+        }
+
+        Allocation clash = activeAllocationsOf(candidate.getStaffId()).stream()
+                .filter(a -> a.getProject() != null
+                        && a.getProject().getProjectId().equals(ar.getProject().getProjectId()))
+                .filter(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()))
+                .findFirst().orElse(null);
+        if (clash != null) {
+            throw new AppException(
+                    candidate.getFullName() + " đã có phân bổ đang hiệu lực trong dự án này ("
+                            + clash.getStartDate() + " → " + clash.getEndDate()
+                            + "), trùng thời gian với yêu cầu bạn đang xử lý. "
+                            + "Hãy chọn người khác, hoặc đổi khoảng thời gian của yêu cầu.",
                     HttpStatus.CONFLICT);
         }
 
@@ -448,9 +494,37 @@ public class AllocationRequestService {
         // REVIEWED — TL chọn được nhưng không ai duyệt nổi.)
         String overWarning = capacityWarning(candidate, ar);
 
+        // Giữ quy tắc "một task một người" ở đúng chỗ nó có thể bị phá: đây là nơi
+        // duy nhất sinh allocation gắn task_id.
+        Long taskId = ar.getTask() != null ? ar.getTask().getTaskId() : null;
+        if (taskId != null) {
+            Task target = ar.getTask();
+            Staff current = target.getAssignedStaff();
+            if (current != null && !current.getStaffId().equals(candidate.getStaffId())) {
+                throw new AppException(
+                        "Task \"" + target.getTitle() + "\" đang được giao cho " + current.getFullName()
+                                + ". Một task chỉ giao cho một người — hãy gỡ người cũ khỏi task, "
+                                + "hoặc tạo task riêng cho " + candidate.getFullName() + ".",
+                        HttpStatus.CONFLICT);
+            }
+            if (assignmentRepo.countOtherActiveAllocationsOnTask(taskId, candidate.getStaffId()) > 0) {
+                throw new AppException(
+                        "Task này đã có một phân bổ đang hiệu lực cho người khác. "
+                                + "Một task chỉ giao cho một người.",
+                        HttpStatus.CONFLICT);
+            }
+            // Yêu cầu nói rõ "cần người cho task này" và PM vừa duyệt một người cụ thể,
+            // nên gán luôn vào task. Để PM phải vào màn khác gán tay một lần nữa thì
+            // task và allocation có thể lệch nhau, và task không có người thì giờ kế
+            // hoạch của nó không được tính vào tải của ai cả.
+            if (current == null) {
+                target.setAssignedStaff(candidate);
+                taskRepo.save(target);
+            }
+        }
+
         // Sinh 1 dòng allocation (CONFIRMED). Native INSERT vì entity Allocation
         // không map task_id/allocation_request_id.
-        Long taskId = ar.getTask() != null ? ar.getTask().getTaskId() : null;
         if (taskId != null) {
             em.createNativeQuery("INSERT INTO allocation (allocation_request_id, staff_id, project_id, task_id, "
                     + "effort_percent, start_date, end_date, status, azure_sync_status) "
@@ -657,6 +731,14 @@ public class AllocationRequestService {
             if (!overlaps(o.getStartDate(), o.getEndDate(), ar.getStartDate(), ar.getEndDate())) {
                 continue;
             }
+            // Cùng dự án + trùng thời gian cũng là chặn cứng, y như allocation đã có:
+            // resolveCandidate() sẽ từ chối. Không đánh dấu ở đây thì bảng ứng viên
+            // báo "còn đủ công suất" rồi bấm gửi mới hiện lỗi — người dùng không hiểu
+            // vì sao màn hình tự mâu thuẫn với chính nó.
+            if (o.getProject() != null && ar.getProject() != null
+                    && o.getProject().getProjectId().equals(ar.getProject().getProjectId())) {
+                sameProjectOverlap = true;
+            }
             busy.add(CandidateWorkloadDto.BusyItem.builder()
                     .kind("PENDING_REQUEST")
                     .projectId(o.getProject() != null ? o.getProject().getProjectId() : null)
@@ -675,7 +757,7 @@ public class AllocationRequestService {
         //    over-allocation (GBR-01) để RM/Director xử lý.
         String block = null;
         if (sameProjectOverlap) {
-            block = "Đã có phân bổ trùng thời gian trong chính dự án này";
+            block = "Đã có phân bổ / yêu cầu đang chờ duyệt trùng thời gian trong chính dự án này";
         } else if (cap.overCapacity()) {
             block = "Đang dùng " + strip(display(cap.peakPercent())) + "%, cộng "
                     + strip(display(cap.requestPercent())) + "% sẽ vượt "
@@ -687,6 +769,7 @@ public class AllocationRequestService {
                 .hardBlocked(sameProjectOverlap)
                 .staffId(s.getStaffId())
                 .fullName(s.getFullName())
+                .employeeCode(s.getEmployeeCode())
                 .jobPositionName(s.getJobPosition() != null ? s.getJobPosition().getName() : null)
                 .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
                 .usedPercent(display(cap.peakPercent()))
@@ -753,18 +836,6 @@ public class AllocationRequestService {
     /** Làm tròn cho tầng hiển thị — dùng đúng quy tắc của EffortCalculationService. */
     private BigDecimal display(BigDecimal v) {
         return effortCalc.forDisplay(v);
-    }
-
-    /**
-     * chk_ar_effort: 0 &lt; effort_percent &lt;= 100. Chặn ở tầng nghiệp vụ để trả lỗi
-     * tiếng Việt thay vì để DB ném constraint violation. Dùng chung cho create() và
-     * update() — hai chỗ này phải cùng một luật.
-     */
-    private void validateEffortPercent(BigDecimal effort) {
-        if (effort == null || effort.compareTo(BigDecimal.ZERO) <= 0
-                || effort.compareTo(EffortCalculationService.FULL_CAPACITY) > 0) {
-            throw new AppException("Effort mỗi người phải trong khoảng 1–100%", HttpStatus.BAD_REQUEST);
-        }
     }
 
     private void requireOwnerPm(AllocationRequest ar) {
@@ -843,6 +914,8 @@ public class AllocationRequestService {
                 .projectName(a.getProject() != null ? a.getProject().getProjectName() : null)
                 .taskId(a.getTask() != null ? a.getTask().getTaskId() : null)
                 .taskTitle(a.getTask() != null ? a.getTask().getTitle() : null)
+                .plannedHours(effortCalc.plannedHoursOf(
+                        a.getEffortPercent(), a.getStartDate(), a.getEndDate()))
                 // Timeline để TL/PM đối chiếu ngay trên màn hình yêu cầu.
                 .projectStartDate(a.getProject() != null ? a.getProject().getStartDate() : null)
                 .projectEndDate(a.getProject() != null ? a.getProject().getEndDate() : null)

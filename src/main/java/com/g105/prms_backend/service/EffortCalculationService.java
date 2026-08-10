@@ -8,11 +8,13 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.effort.EffortInterval;
 import com.g105.prms_backend.model.dto.effort.EffortSegmentDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
@@ -70,12 +72,32 @@ public class EffortCalculationService {
     public static final BigDecimal FULL_CAPACITY = new BigDecimal("100");
 
     /**
-     * Cửa sổ mặc định khi bên gọi không có khoảng thời gian cụ thể (kho nguồn lực,
-     * bảng điều khiển, phân tích xung đột). Peak được lấy trên [hôm nay, hôm nay + N]
-     * thay vì cộng dồn vô thời hạn như cách tính cũ — nhờ vậy một người từng quá tải
-     * năm ngoái nhưng nay đã rảnh sẽ hiện đúng là rảnh.
+     * Các trạng thái task được coi là CÒN HIỆU LỰC, tức còn chiếm nguồn lực của
+     * người được giao. Danh sách khớp đúng vòng đời task của PRMS:
+     *
+     * <ul>
+     *   <li>{@code PENDING} — Project Manager vừa giao, nhân viên chưa nhận. Công
+     *       việc đã được lên kế hoạch nên đã chiếm chỗ trong lịch.</li>
+     *   <li>{@code RECEIVED} — nhân viên đã nhận và đang làm.</li>
+     *   <li>{@code CHECKED} — bước kiểm tra trung gian; hệ thống đồng bộ sang Azure
+     *       DevOps với trạng thái "Doing", tức vẫn đang trong quá trình làm.</li>
+     *   <li>{@code SUBMITTED} — nhân viên đã nộp nhưng Project Manager chưa duyệt.
+     *       Còn tính vì Project Manager có thể trả lại, khi đó công việc chưa xong.</li>
+     *   <li>{@code REQUESTING} — Project Manager đã trả lại kèm lý do, nhân viên
+     *       đang sửa để nộp lại.</li>
+     * </ul>
+     *
+     * <p>Hai trạng thái KHÔNG còn chiếm nguồn lực: {@code FULFILLED} (Project Manager
+     * đã duyệt hoàn thành, hoặc Azure trả về Done/Closed/Completed/Resolved) và
+     * {@code CANCELLED} (task bị gỡ, hiện chỉ sinh ra từ trạng thái Removed phía Azure).
+     *
+     * <p>Cố ý liệt kê danh sách DƯƠNG thay vì loại trừ {@code FULFILLED/CANCELLED}:
+     * nếu sau này ràng buộc {@code chk_task_status} có thêm trạng thái mới, cách loại
+     * trừ sẽ âm thầm coi nó là còn hiệu lực, còn cách này buộc người thêm trạng thái
+     * phải quyết định tường minh.
      */
-    public static final int DEFAULT_HORIZON_DAYS = 90;
+    public static final Set<String> ACTIVE_TASK_STATUSES =
+            Set.of("PENDING", "RECEIVED", "CHECKED", "SUBMITTED", "REQUESTING");
 
     /** Nhân sự chưa có việc nào trong cửa sổ đang xét. */
     public static final String STATUS_AVAILABLE = "available";
@@ -98,16 +120,36 @@ public class EffortCalculationService {
     private final WorkingDayService workingDays;
 
     /**
-     * Ngưỡng coi là quá tải. Đọc từ cấu hình tại ĐÚNG MỘT NƠI trong toàn hệ thống;
-     * các service khác hỏi qua {@link #overAllocationThreshold()} chứ không tự đọc
-     * lại, để không xảy ra cảnh hai màn hình dùng hai ngưỡng khác nhau.
+     * Ba tham số của mô hình (số giờ chuẩn, ngưỡng quá tải, độ dài cửa sổ) đều lấy
+     * qua đây. Các service khác hỏi lại qua những hàm bên dưới chứ không tự đọc cấu
+     * hình, để không xảy ra cảnh hai màn hình chạy theo hai giá trị khác nhau.
      */
-    @Value("${conflict.over-allocation-threshold:100}")
-    private int overAllocationThresholdPercent;
+    private final EffortSettingsService settings;
+
+    /** Ngày đầu của cửa sổ mặc định (hôm nay). */
+    public LocalDate defaultWindowStart() {
+        return LocalDate.now();
+    }
+
+    /**
+     * Ngày cuối của cửa sổ mặc định.
+     *
+     * <p>Cần một cửa sổ vì đỉnh tải chỉ có nghĩa trên một khoảng: cộng dồn vô thời
+     * hạn như cách cũ khiến người từng bận năm ngoái vẫn hiện là đang bận. Độ dài
+     * do ADMIN đặt vì mỗi tổ chức có chu kỳ lập kế hoạch khác nhau.
+     */
+    public LocalDate defaultWindowEnd() {
+        return defaultWindowStart().plusDays(settings.planningHorizonDays());
+    }
 
     /** Ngưỡng quá tải hiện hành, đơn vị phần trăm. */
     public BigDecimal overAllocationThreshold() {
-        return BigDecimal.valueOf(overAllocationThresholdPercent);
+        return BigDecimal.valueOf(settings.overAllocationThresholdPercent());
+    }
+
+    /** Số giờ chuẩn một ngày công — để tầng hiển thị nói đúng mẫu số đang dùng. */
+    public int standardHoursPerDay() {
+        return workingDays.standardHoursPerDay();
     }
 
     // ── công thức gốc ───────────────────────────────────────────────────
@@ -129,13 +171,111 @@ public class EffortCalculationService {
         if (b == 0) {
             return BigDecimal.ZERO;
         }
-        BigDecimal denominator = BigDecimal.valueOf((long) b * WorkingDayService.STANDARD_HOURS_PER_DAY);
+        BigDecimal denominator = BigDecimal.valueOf((long) b * workingDays.standardHoursPerDay());
         return plannedHours.multiply(HUNDRED).divide(denominator, SCALE, RoundingMode.HALF_UP);
     }
 
     /** Tiện ích cho tầng hiển thị: cùng giá trị nhưng làm tròn 2 chữ số. */
     public BigDecimal forDisplay(BigDecimal value) {
         return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Số giờ tối đa MỘT người có thể nhận trong khoảng, tức mốc 100%.
+     *
+     * <p>Dùng để nói cho người nhập biết trần thay vì chỉ báo "quá 100%".
+     */
+    public BigDecimal maxPlannedHours(LocalDate from, LocalDate to) {
+        int b = workingDays.countWorkingDays(from, to);
+        return BigDecimal.valueOf((long) b * workingDays.standardHoursPerDay());
+    }
+
+    /**
+     * Phép nghịch của {@link #effortPercentOf}: từ phần trăm suy ngược ra số giờ.
+     *
+     * <p>Vì sao cần: cột {@code effort_percent} là thứ DUY NHẤT được lưu (không
+     * thêm cột giờ vào schema), nhưng màn hình sửa lại phải hiện đúng ô "số giờ"
+     * mà người dùng đã nhập lúc tạo. Hai phép biến đổi dùng chung một mẫu số nên
+     * đi vòng qua lại không làm sai lệch giá trị.
+     *
+     * @return số giờ tương ứng, làm tròn 2 chữ số; 0 khi thiếu dữ liệu
+     */
+    public BigDecimal plannedHoursOf(BigDecimal percent, LocalDate from, LocalDate to) {
+        if (percent == null || percent.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return percent.multiply(maxPlannedHours(from, to))
+                .divide(HUNDRED, 2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Quy đổi giờ kế hoạch thành phần trăm cho MỘT dòng giữ chỗ, kèm toàn bộ luật
+     * hợp lệ của cột {@code effort_percent} (ràng buộc DB: 0 &lt; giá trị &le; 100).
+     *
+     * <p>Đây là cửa duy nhất để sinh phần trăm giữ chỗ. Trước đây người dùng gõ
+     * thẳng phần trăm vào form nên cùng một khái niệm có hai cách ra giá trị —
+     * số PM gõ và số hệ thống tính từ task — và hai số đó không có gì bảo đảm
+     * khớp nhau. Nay chỉ còn một đường: nhập giờ, hệ thống quy đổi.
+     *
+     * @param plannedHours số giờ người nhập cần cho một người
+     * @param from         ngày bắt đầu khoảng cần người
+     * @param to           ngày kết thúc khoảng cần người
+     * @return phần trăm mỗi ngày công, đã làm tròn về 2 chữ số để khớp cột DB
+     * @throws AppException khi thiếu giờ, khoảng ngày không có ngày công nào, hoặc
+     *                      số giờ vượt quá sức một người trong khoảng đó
+     */
+    public BigDecimal reservationPercentFromHours(BigDecimal plannedHours, LocalDate from, LocalDate to) {
+        return percentFromHours(plannedHours, from, to,
+                "Hãy giảm giờ, kéo dài thời gian, hoặc tăng số lượng người.");
+    }
+
+    /**
+     * Cùng luật với {@link #reservationPercentFromHours} nhưng dành cho MỘT TASK.
+     *
+     * <p>Vì sao task cũng phải chịu trần 100%: một task chỉ giao cho một người, nên
+     * giờ kế hoạch của nó không thể vượt quá sức người đó làm trong khoảng đã đặt.
+     * Thiếu chốt này thì một task 40 giờ đặt vào khoảng chỉ có 1 ngày công sẽ lặng lẽ
+     * sinh ra 500%/ngày, và con số đó chảy thẳng vào mọi màn hình tải việc — người
+     * dùng thấy "500%" mà không biết sai từ đâu. Chặn ngay lúc nhập thì lỗi hiện ra
+     * đúng chỗ gây ra nó.
+     *
+     * <p>Lời khuyên khác với giữ chỗ: task không chia được cho nhiều người, nên cách
+     * xử lý là kéo dài hạn hoặc tách nhỏ task chứ không phải tăng số lượng người.
+     */
+    public BigDecimal taskPercentFromHours(BigDecimal plannedHours, LocalDate from, LocalDate to) {
+        return percentFromHours(plannedHours, from, to,
+                "Hãy kéo dài hạn hoàn thành, giảm giờ, hoặc tách thành nhiều task nhỏ.");
+    }
+
+    private BigDecimal percentFromHours(BigDecimal plannedHours, LocalDate from, LocalDate to,
+                                        String remedy) {
+        if (plannedHours == null || plannedHours.signum() <= 0) {
+            throw new AppException("Cần nhập số giờ kế hoạch lớn hơn 0 để hệ thống tính được %effort.",
+                    HttpStatus.BAD_REQUEST);
+        }
+        int days = workingDays.countWorkingDays(from, to);
+        BigDecimal capacity = maxPlannedHours(from, to);
+        if (capacity.signum() <= 0) {
+            throw new AppException(
+                    "Khoảng thời gian đã chọn không có ngày công nào (rơi trọn vào cuối tuần), "
+                            + "nên không quy đổi được số giờ ra %effort.",
+                    HttpStatus.BAD_REQUEST);
+        }
+        if (plannedHours.compareTo(capacity) > 0) {
+            // Nói rõ SỐ NGÀY CÔNG chứ không chỉ số ngày trên lịch: khoảng 08/08–10/08
+            // trông như 3 ngày nhưng thứ 7 và chủ nhật không phải ngày công, chỉ còn 1.
+            // Đây chính là chỗ người dùng hay hiểu nhầm rồi nhập giờ gấp mấy lần sức người.
+            throw new AppException(
+                    "Khoảng " + from + " → " + to + " chỉ có " + days + " ngày công ("
+                            + workingDays.standardHoursPerDay() + " giờ/ngày, không tính thứ 7 và chủ nhật), "
+                            + "tức tối đa " + capacity.stripTrailingZeros().toPlainString()
+                            + " giờ là đã 100%. Bạn đang nhập "
+                            + plannedHours.stripTrailingZeros().toPlainString() + " giờ, tương đương "
+                            + forDisplay(effortPercentOf(plannedHours, from, to)).stripTrailingZeros().toPlainString()
+                            + "%/ngày công. " + remedy,
+                    HttpStatus.BAD_REQUEST);
+        }
+        return forDisplay(effortPercentOf(plannedHours, from, to));
     }
 
     // ── nguồn dữ liệu ───────────────────────────────────────────────────
@@ -150,7 +290,7 @@ public class EffortCalculationService {
      */
     public List<EffortInterval> plannedWorkIntervals(Integer staffId, LocalDate from, LocalDate to) {
         List<EffortInterval> out = new ArrayList<>();
-        for (Task t : taskRepo.findPlannedWorkByStaff(staffId, from, to)) {
+        for (Task t : taskRepo.findPlannedWorkByStaff(staffId, from, to, ACTIVE_TASK_STATUSES)) {
             BigDecimal rate = effortPercentOf(t.getPlannedHours(), t.getStartDate(), t.getDueDate());
             if (rate.signum() <= 0) {
                 continue;
@@ -280,8 +420,16 @@ public class EffortCalculationService {
      * với một khoảng thời gian cụ thể (kho nguồn lực, bảng điều khiển).
      */
     public BigDecimal peakUtilizationFromToday(Integer staffId) {
-        LocalDate today = LocalDate.now();
-        return peakUtilization(staffId, today, today.plusDays(DEFAULT_HORIZON_DAYS));
+        return peakUtilization(staffId, defaultWindowStart(), defaultWindowEnd());
+    }
+
+    /**
+     * Đỉnh tải của nhiều nhân sự trong cửa sổ mặc định — dạng rút gọn để bên gọi
+     * không phải tự dựng khoảng thời gian, nhờ đó độ dài cửa sổ chỉ được quyết định
+     * tại đúng một nơi.
+     */
+    public Map<Integer, BigDecimal> peakUtilizationOf(Collection<Integer> staffIds) {
+        return peakUtilizationOf(staffIds, defaultWindowStart(), defaultWindowEnd());
     }
 
     /**
@@ -302,7 +450,7 @@ public class EffortCalculationService {
             return result;
         }
         Map<Integer, List<EffortInterval>> byStaff = new LinkedHashMap<>();
-        for (Task t : taskRepo.findPlannedWorkByStaffIds(staffIds, from, to)) {
+        for (Task t : taskRepo.findPlannedWorkByStaffIds(staffIds, from, to, ACTIVE_TASK_STATUSES)) {
             BigDecimal rate = effortPercentOf(t.getPlannedHours(), t.getStartDate(), t.getDueDate());
             if (rate.signum() <= 0 || t.getAssignedStaff() == null) {
                 continue;

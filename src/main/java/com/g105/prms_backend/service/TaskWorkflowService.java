@@ -1,6 +1,8 @@
 package com.g105.prms_backend.service;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -43,23 +45,34 @@ public class TaskWorkflowService {
     private final CurrentUserService currentUser;
     private final TaskService taskService; // UC-30: đẩy trạng thái sang Azure DevOps
     private final AssignmentRepository assignmentRepo; // trả % allocation khi task xong
+    // Nguồn duy nhất của mọi con số effort. Service này KHÔNG tự tính phần trăm.
+    private final EffortCalculationService effortCalc;
 
     /** Trạng thái Staff được phép bấm "xác nhận hoàn thành" từ đó. */
     private static final Set<String> CONFIRMABLE = Set.of("PENDING", "RECEIVED", "REQUESTING");
 
     // ── Staff ───────────────────────────────────────────────────────────
 
+    /**
+     * Danh sách task của chính người đăng nhập, kèm phần trăm công suất mà mỗi
+     * task chiếm và đỉnh tải chung của người đó. Đỉnh tải được tính ĐÚNG MỘT LẦN
+     * cho cả danh sách rồi gắn lên từng dòng, tránh gọi lặp theo số dòng.
+     */
     public List<MyTaskDto> listMyTasks() {
         Integer me = currentUser.getStaff().getStaffId();
-        return taskRepo.findByAssignedStaff_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)
-                .stream().map(this::toDto).collect(Collectors.toList());
+        return listOf(me);
     }
 
     // ── Reviewer khác (RM duyệt nghỉ phép cần xem task của NV xin nghỉ) ──
     /** Task đang được giao cho một staff bất kỳ (dùng khi RM duyệt đơn nghỉ phép). */
     public List<MyTaskDto> listByStaff(Integer staffId) {
+        return listOf(staffId);
+    }
+
+    private List<MyTaskDto> listOf(Integer staffId) {
+        BigDecimal peak = effortCalc.forDisplay(effortCalc.peakUtilizationFromToday(staffId));
         return taskRepo.findByAssignedStaff_StaffIdAndDeletedFalseOrderByCreatedAtDesc(staffId)
-                .stream().map(this::toDto).collect(Collectors.toList());
+                .stream().map(t -> toDto(t, peak)).collect(Collectors.toList());
     }
 
     /**
@@ -79,7 +92,7 @@ public class TaskWorkflowService {
         }
         t.setStatus("RECEIVED");
         taskService.syncStatusToAzure(t); // UC-30 step 5
-        return toDto(taskRepo.save(t));
+        return toDtoWithPeak(taskRepo.save(t));
     }
 
     /**
@@ -101,18 +114,38 @@ public class TaskWorkflowService {
         t.setStatus("SUBMITTED");
         t.setReviewNote(null);
         taskService.syncStatusToAzure(t); // UC-30 step 5
-        return toDto(taskRepo.save(t));
+        return toDtoWithPeak(taskRepo.save(t));
     }
 
     // ── Project Manager (người duyệt task nộp về) ───────────────────────
 
-    /** Task thuộc các dự án PM đang sở hữu, lọc theo trạng thái nếu có. */
+    /**
+     * Task thuộc các dự án PM đang sở hữu, lọc theo trạng thái nếu có.
+     *
+     * <p>Danh sách này trải trên nhiều nhân sự nên đỉnh tải được lấy theo LÔ một
+     * lần cho tất cả người liên quan; gọi từng dòng sẽ thành N+1 truy vấn.
+     */
     public List<MyTaskDto> listForReview(String status) {
         Integer me = currentUser.getStaff().getStaffId();
-        return taskRepo.findByProject_OwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)
+        List<Task> tasks = taskRepo.findByProject_OwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)
                 .stream()
                 .filter(t -> status == null || status.isBlank() || status.equalsIgnoreCase(t.getStatus()))
-                .map(this::toDto).collect(Collectors.toList());
+                .collect(Collectors.toList());
+        Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
+                tasks.stream()
+                        .map(Task::getAssignedStaff)
+                        .filter(java.util.Objects::nonNull)
+                        .map(Staff::getStaffId)
+                        .collect(Collectors.toSet()));
+        return tasks.stream().map(t -> toDto(t, peakFrom(peaks, t))).collect(Collectors.toList());
+    }
+
+    private BigDecimal peakFrom(Map<Integer, BigDecimal> peaks, Task t) {
+        if (t.getAssignedStaff() == null) {
+            return null;
+        }
+        BigDecimal raw = peaks.get(t.getAssignedStaff().getStaffId());
+        return raw == null ? null : effortCalc.forDisplay(raw);
     }
 
     /**
@@ -151,7 +184,7 @@ public class TaskWorkflowService {
             throw new AppException("decision không hợp lệ (APPROVE/REJECT)", HttpStatus.BAD_REQUEST);
         }
         taskService.syncStatusToAzure(t); // UC-30 step 5
-        return toDto(taskRepo.save(t));
+        return toDtoWithPeak(taskRepo.save(t));
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -165,8 +198,36 @@ public class TaskWorkflowService {
         return s == null ? "" : s.trim().toUpperCase();
     }
 
-    private MyTaskDto toDto(Task t) {
+    /**
+     * Dựng DTO cho MỘT task đơn lẻ (kết quả của nhận / nộp / duyệt): đỉnh tải phải
+     * đọc lại sau khi lưu vì trạng thái vừa đổi có thể đưa task ra khỏi hoặc trở
+     * lại nhóm task hiệu lực, làm đỉnh tải thay đổi ngay lập tức.
+     */
+    private MyTaskDto toDtoWithPeak(Task t) {
+        BigDecimal peak = t.getAssignedStaff() == null ? null
+                : effortCalc.forDisplay(
+                        effortCalc.peakUtilizationFromToday(t.getAssignedStaff().getStaffId()));
+        return toDto(t, peak);
+    }
+
+    /**
+     * @param staffPeak đỉnh tải của người được giao, đã tính sẵn ở cấp danh sách
+     *                  để không phải truy vấn lại cho từng dòng
+     */
+    private MyTaskDto toDto(Task t, BigDecimal staffPeak) {
+        // Chỉ task còn trong vòng đời hiệu lực và có đủ giờ kế hoạch + ngày mới
+        // thực sự chiếm công suất; phần còn lại vẫn hiện số nhưng ghi rõ là không
+        // được cộng vào tải, để nhân viên không hiểu nhầm mình đang bận vì task cũ.
+        boolean counted = EffortCalculationService.ACTIVE_TASK_STATUSES.contains(up(t.getStatus()))
+                && t.getPlannedHours() != null && t.getStartDate() != null && t.getDueDate() != null;
         return MyTaskDto.builder()
+                .plannedHours(t.getPlannedHours())
+                .effortPercent(effortCalc.forDisplay(effortCalc.effortPercentOf(
+                        t.getPlannedHours(), t.getStartDate(), t.getDueDate())))
+                .countedInWorkload(counted)
+                .staffPeakUtilizationPercent(staffPeak)
+                .projectManagerName(t.getProject() != null && t.getProject().getOwnerPm() != null
+                        ? t.getProject().getOwnerPm().getFullName() : null)
                 .taskId(t.getTaskId())
                 .title(t.getTitle())
                 .description(t.getDescription())

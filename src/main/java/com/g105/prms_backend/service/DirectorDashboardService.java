@@ -38,10 +38,8 @@ public class DirectorDashboardService {
         // gian) sang đỉnh tải theo ngày trong cửa sổ sắp tới.
         int avgUtilization = 0;
         if (!staffList.isEmpty()) {
-            java.time.LocalDate today = java.time.LocalDate.now();
             var peaks = effortCalc.peakUtilizationOf(
-                    staffList.stream().map(s -> s.getStaffId()).collect(Collectors.toList()),
-                    today, today.plusDays(EffortCalculationService.DEFAULT_HORIZON_DAYS));
+                    staffList.stream().map(s -> s.getStaffId()).collect(Collectors.toList()));
             long busyCount = peaks.values().stream().filter(p -> p != null && p.signum() > 0).count();
             avgUtilization = (int) Math.round((busyCount * 100.0) / staffList.size());
         }

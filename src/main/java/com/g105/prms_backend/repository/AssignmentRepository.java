@@ -103,4 +103,22 @@ public interface AssignmentRepository extends JpaRepository<Allocation, Long> {
             + "WHERE task_id = :taskId AND is_deleted = 0 "
             + "AND UPPER(status) IN ('CONFIRMED','ACTIVE')", nativeQuery = true)
     int releaseAllocationsByTask(@Param("taskId") Long taskId);
+
+    /**
+     * Đếm số phân bổ đang hiệu lực gắn vào một task nhưng thuộc về NGƯỜI KHÁC.
+     *
+     * <p>Nền tảng của quy tắc "một task chỉ của một người": cột
+     * {@code task.assigned_staff_id} đã là một-một, nhưng luồng yêu cầu nguồn lực
+     * lại có thể sinh nhiều dòng allocation cùng trỏ vào một task nếu không kiểm.
+     * Khi đó khối lượng của task bị hai người cùng gánh và không còn cách nào chia
+     * giờ kế hoạch cho từng người, tức là %effort mất nghĩa.
+     *
+     * <p>Native query vì entity Allocation không map cột {@code task_id}.
+     *
+     * @param staffId người đang xét — không tính các dòng của chính người này
+     */
+    @Query(value = "SELECT COUNT(*) FROM allocation WHERE task_id = :taskId AND is_deleted = 0 "
+            + "AND UPPER(status) IN ('CONFIRMED','ACTIVE') AND staff_id <> :staffId", nativeQuery = true)
+    long countOtherActiveAllocationsOnTask(@Param("taskId") Long taskId,
+                                           @Param("staffId") Integer staffId);
 }

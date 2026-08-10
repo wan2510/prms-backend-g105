@@ -2,8 +2,6 @@ package com.g105.prms_backend.model.dto.team;
 
 import java.time.LocalDate;
 
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -29,14 +27,17 @@ public class TlAssignRequest {
     private Long projectId;
 
     /**
-     * % công suất dành cho dự án này. Chặn trong khoảng 1..100 vì đây là tỉ lệ
-     * của MỘT phân công; tình trạng quá tải phát sinh khi cộng dồn nhiều phân
-     * công chứ không phải từ một dòng vượt 100.
+     * Số GIỜ kế hoạch dành cho dự án này trong khoảng thời gian bên dưới.
+     *
+     * <p>Thay cho ô "% phân bổ" nhập tay trước đây: tỉ lệ phân bổ là kết quả của
+     * công thức giờ / (ngày công × 8), nên để người dùng gõ thẳng phần trăm sẽ tạo
+     * ra một con số không có gì bảo đảm khớp với khối lượng task thật. Service quy
+     * đổi qua {@code EffortCalculationService} rồi mới lưu vào cột
+     * {@code effort_percent}, đồng thời chặn luôn trường hợp số giờ vượt sức một
+     * người trong khoảng đó.
      */
-    @NotNull(message = "Tỉ lệ phân bổ là bắt buộc")
-    @Min(value = 1, message = "Tỉ lệ phân bổ phải > 0")
-    @Max(value = 100, message = "Tỉ lệ phân bổ không vượt quá 100")
-    private Integer allocationPercent;
+    @NotNull(message = "Số giờ kế hoạch là bắt buộc")
+    private java.math.BigDecimal plannedHours;
 
     @NotNull(message = "Ngày bắt đầu là bắt buộc")
     private LocalDate startDate;
