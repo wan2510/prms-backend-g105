@@ -144,11 +144,12 @@ public class TlTeamService {
                 .build();
         a = assignmentRepo.save(a);
 
-        // FT-22: thông báo in-app cho staff vừa được phân công
+        // FT-22: thông báo in-app cho staff vừa được phân công.
+        // Dùng `percent` đã tính từ plannedHours — form không còn gửi allocationPercent.
         notificationService.notifyStaff(staff.getStaffId(), NotificationService.EVT_ASSIGNMENT,
                 "Bạn được phân công vào dự án mới",
                 "Bạn được gán vào dự án \"" + project.getProjectName() + "\" ("
-                        + req.getAllocationPercent() + "%) từ " + req.getStartDate()
+                        + effortCalc.forDisplay(percent) + "%) từ " + req.getStartDate()
                         + " đến " + req.getEndDate() + ".");
 
         // GBR-01: phát hiện over-allocation ngay sau khi gán

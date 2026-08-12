@@ -1,5 +1,6 @@
 package com.g105.prms_backend.config;
 
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
 import java.util.List;
 
@@ -63,10 +64,17 @@ public class SecurityConfig {
             .authenticationProvider(authProvider())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .requestMatchers("/api/auth/**").permitAll() 
+                .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/error").permitAll() // Giữ cấu hình này để tránh chặn các phản hồi lỗi nội bộ
                 .anyRequest().authenticated()
             )
+            // Cấu hình này KHÔNG có httpBasic/formLogin nên Spring Security rơi về
+            // Http403ForbiddenEntryPoint mặc định: request CHƯA đăng nhập cũng nhận 403.
+            // Sai theo NFR-SEC01 (yêu cầu 302 hoặc 401), và làm hỏng cơ chế tự đăng xuất
+            // của frontend — axiosClient chỉ xoá token và chuyển về /login khi thấy 401,
+            // nên token hết hạn chỉ khiến thao tác lặng lẽ thất bại.
+            .exceptionHandling(e -> e.authenticationEntryPoint(
+                (req, res, ex) -> res.sendError(HttpServletResponse.SC_UNAUTHORIZED)))
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
             
         return http.build();
