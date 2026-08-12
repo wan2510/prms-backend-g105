@@ -50,4 +50,15 @@ public interface AllocationRequestRepository extends JpaRepository<AllocationReq
             + "ORDER BY a.createdAt DESC")
     List<AllocationRequest> findForTl(@Param("tlStaffId") Integer tlStaffId,
                                       @Param("status") String status);
+
+    /**
+     * Hộp thư của RM (không giới hạn theo dự án/PM nào — RM giám sát toàn bộ):
+     * status rỗng → mặc định PENDING + REVIEWED (hai điểm RM cần hành động),
+     * status cụ thể → đúng như PM/TL, để RM lọc xem lịch sử ALLOCATED/CANCELLED.
+     */
+    @Query("SELECT a FROM AllocationRequest a WHERE a.deleted = false "
+            + "AND ((:status IS NULL AND UPPER(a.status) IN ('PENDING','REVIEWED')) "
+            + "     OR (:status IS NOT NULL AND UPPER(a.status) = UPPER(:status))) "
+            + "ORDER BY a.createdAt DESC")
+    List<AllocationRequest> findForRm(@Param("status") String status);
 }

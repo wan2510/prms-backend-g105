@@ -24,12 +24,6 @@ import com.g105.prms_backend.service.AllocationRequestService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-/**
- * SCR-47/48/49 — Allocation Request.
- *   PM: tạo yêu cầu nguồn lực (SCR-49, có thể nhiều vị trí + chỉ định TL phụ trách),
- *       xem danh sách của mình (SCR-47), huỷ, duyệt / từ chối ứng viên TL gửi.
- *   TL: xem yêu cầu được giao, xem tải nhân sự, gửi ứng viên (SCR-48) hoặc báo xung đột.
- */
 @RestController
 @RequiredArgsConstructor
 public class AllocationRequestController {
@@ -56,7 +50,7 @@ public class AllocationRequestController {
         return svc.teamLeadOptions();
     }
 
-    /** PM sửa lại yêu cầu của mình khi TL chưa gửi ứng viên (SUBMITTED/PENDING). */
+    /** PM sửa lại yêu cầu của mình khi RM/TL chưa xử lý xong (PENDING/SUBMITTED). */
     @PutMapping("/api/pm/allocation-requests/{id}")
     @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public AllocationRequestDto update(@PathVariable Long id,
@@ -70,26 +64,58 @@ public class AllocationRequestController {
         return svc.cancel(id);
     }
 
-    /** PM duyệt ứng viên TL đã gửi (REVIEWED → ALLOCATED). */
-    @PostMapping("/api/pm/allocation-requests/{id}/approve")
-    @PreAuthorize("hasRole('PROJECT_MANAGER')")
-    public AllocationRequestDto approve(@PathVariable Long id) {
-        return svc.approve(id);
-    }
-
-    /** PM từ chối ứng viên, trả yêu cầu về hàng đợi cho TL (REVIEWED → SUBMITTED). */
-    @PostMapping("/api/pm/allocation-requests/{id}/reject")
-    @PreAuthorize("hasRole('PROJECT_MANAGER')")
-    public AllocationRequestDto reject(@PathVariable Long id,
-                                       @RequestBody(required = false) RejectAllocationReq req) {
-        return svc.reject(id, req);
-    }
-
-    /** Tải công việc của ứng viên TL đã gửi — PM xem trước khi duyệt. */
+    /** PM xem tải của ứng viên TL đã gửi cho CHÍNH yêu cầu mình tạo — chỉ để tham khảo,
+     *  quyết định cuối nay thuộc RM (xem /api/rm/allocation-requests/{id}/accept). */
     @GetMapping("/api/pm/allocation-requests/{id}/candidates")
     @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public List<CandidateWorkloadDto> candidateWorkloadForPm(@PathVariable Long id) {
         return svc.candidateWorkloadForPm(id);
+    }
+
+    // ── RM ──
+
+    /** Hộp thư của RM: mọi yêu cầu đang chờ RM xử lý (mặc định PENDING + REVIEWED nếu status bỏ trống). */
+    @GetMapping("/api/rm/allocation-requests")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public List<AllocationRequestDto> listForRm(@RequestParam(required = false) String status) {
+        return svc.listForRm(status);
+    }
+
+    /** RM duyệt yêu cầu vừa tạo, mở cho TL thấy (PENDING → SUBMITTED). */
+    @PostMapping("/api/rm/allocation-requests/{id}/approve")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public AllocationRequestDto approveRequest(@PathVariable Long id) {
+        return svc.approveRequest(id);
+    }
+
+    /** RM từ chối yêu cầu, kèm lý do bắt buộc (PENDING → CANCELLED). */
+    @PostMapping("/api/rm/allocation-requests/{id}/reject")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public AllocationRequestDto rejectRequest(@PathVariable Long id,
+                                              @RequestBody(required = false) RejectAllocationReq req) {
+        return svc.rejectRequest(id, req);
+    }
+
+    /** RM xem hồ sơ + tải của ứng viên TL đã gửi — đánh giá mức độ phù hợp trước khi quyết định. */
+    @GetMapping("/api/rm/allocation-requests/{id}/candidates")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public List<CandidateWorkloadDto> candidatesForRm(@PathVariable Long id) {
+        return svc.candidatesForRm(id);
+    }
+
+    /** RM NHẬN ứng viên TL gửi (REVIEWED → ALLOCATED). Tự sinh CONFLICTED nếu vượt trần. */
+    @PostMapping("/api/rm/allocation-requests/{id}/accept")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public AllocationRequestDto acceptCandidate(@PathVariable Long id) {
+        return svc.acceptCandidate(id);
+    }
+
+    /** RM TỪ CHỐI ứng viên, kèm lý do bắt buộc, trả về hàng đợi TL (REVIEWED → SUBMITTED). */
+    @PostMapping("/api/rm/allocation-requests/{id}/decline")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public AllocationRequestDto declineCandidate(@PathVariable Long id,
+                                                 @RequestBody(required = false) RejectAllocationReq req) {
+        return svc.declineCandidate(id, req);
     }
 
     // ── TL ──
@@ -112,7 +138,7 @@ public class AllocationRequestController {
         return svc.confirm(id, req);
     }
 
-    /** TL đổi lại ứng viên đã gửi, khi PM chưa duyệt (REVIEWED). */
+    /** TL đổi lại ứng viên đã gửi, khi RM chưa quyết định (REVIEWED). */
     @PutMapping("/api/tl/allocation-requests/{id}/candidate")
     @PreAuthorize("hasRole('TEAM_LEAD')")
     public AllocationRequestDto changeCandidate(@PathVariable Long id,

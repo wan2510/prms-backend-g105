@@ -46,16 +46,21 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * SCR-47/48/49 — Allocation Request (BF-04).
  *
- * Vòng đời (khớp chk_ar_status, KHÔNG đổi schema):
- *   SUBMITTED  — PM tạo yêu cầu. 1 yêu cầu N người => tách thành N dòng, mỗi dòng 1 người.
- *   REVIEWED   — TL đã gửi 1 ứng viên (role STAFF, trong team TL) cho PM duyệt.
- *   ALLOCATED  — PM duyệt => sinh 1 dòng `allocation` (CONFIRMED) cho ứng viên.
- *   CONFLICTED — TL báo không đáp ứng được nhân sự.
- *   CANCELLED  — PM huỷ yêu cầu khi còn mở.
+ * Vòng đời (khớp chk_ar_status, KHÔNG đổi schema — chỉ dùng lại PENDING vốn có
+ * sẵn trong CHECK constraint nhưng trước đây không luồng nào sinh ra):
+ *   PENDING    — PM tạo yêu cầu, chờ RM duyệt. 1 yêu cầu N người => tách thành
+ *                N dòng, mỗi dòng 1 người.
+ *   SUBMITTED  — RM đã duyệt, mở cho TL được chỉ định thấy trong hàng đợi.
+ *   REVIEWED   — TL đã gửi 1 ứng viên (role STAFF, trong team TL) cho RM quyết định.
+ *   ALLOCATED  — RM nhận ứng viên => sinh 1 dòng `allocation` (CONFIRMED), đồng
+ *                bộ AssignedTo sang Azure nếu yêu cầu gắn task đã liên kết work item.
+ *   CONFLICTED — TL báo không đáp ứng được nhân sự, HOẶC RM nhận một ứng viên
+ *                đang vượt trần công suất (hệ thống tự phát hiện, không cần nút riêng).
+ *   CANCELLED  — PM huỷ khi còn mở, hoặc RM từ chối ngay từ bước duyệt đầu.
  *   FULFILLED  — yêu cầu đã hoàn tất (đóng bởi luồng task/timesheet, không set ở đây).
  *
- * PM từ chối ứng viên (reject) => quay lại SUBMITTED để TL chọn người khác;
- * không dùng trạng thái mới nên không phải sửa CHECK constraint.
+ * RM từ chối ứng viên (declineCandidate) => quay lại SUBMITTED để TL chọn người
+ * khác; không dùng trạng thái mới nên không phải sửa CHECK constraint.
  */
 @Slf4j
 @Service
@@ -81,6 +86,8 @@ public class AllocationRequestService {
     private final AuditService auditService;
     /** Nguồn DUY NHẤT tính công suất (đỉnh tải theo ngày) — không tự cộng dồn ở đây. */
     private final EffortCalculationService effortCalc;
+    /** Đồng bộ người phụ trách sang Azure khi RM nhận ứng viên cho task có liên kết. */
+    private final AzureDevOpsClient azure;
 
     @PersistenceContext
     private EntityManager em;
@@ -183,11 +190,11 @@ public class AllocationRequestService {
                         .startDate(req.getStartDate())
                         .endDate(req.getEndDate())
                         .requestNote(req.getRequestNote())
-                        .status("SUBMITTED")
+                        .status("PENDING")
                         .deleted(false)
                         .build();
                 AllocationRequest saved = reqRepo.save(ar);
-                auditEntity(saved, "CREATE", null, statusJson("SUBMITTED"));
+                auditEntity(saved, "CREATE", null, statusJson("PENDING"));
                 if (first == null) {
                     first = saved;
                 }
@@ -323,9 +330,10 @@ public class AllocationRequestService {
     }
 
     /**
-     * TL GỬI ứng viên cho PM (SCR-48): chọn 1 nhân sự role STAFF trong team →
-     * đặt yêu cầu REVIEWED (chờ PM duyệt). CHƯA sinh allocation — allocation chỉ
-     * sinh khi PM duyệt (approve). Chỉ gửi được khi yêu cầu đang SUBMITTED/PENDING.
+     * TL GỬI ứng viên cho RM (SCR-48): chọn 1 nhân sự role STAFF trong team →
+     * đặt yêu cầu REVIEWED (chờ RM quyết định). CHƯA sinh allocation — allocation
+     * chỉ sinh khi RM nhận (acceptCandidate). Chỉ gửi được khi yêu cầu đang
+     * SUBMITTED — tức RM đã duyệt yêu cầu và mở cho TL.
      */
     @Transactional
     public AllocationRequestDto confirm(Long id, ConfirmAllocationReq req) {
@@ -334,9 +342,9 @@ public class AllocationRequestService {
         // Chỉ TL được PM chỉ định mới chọn được người cho yêu cầu này.
         requireAssignedTl(ar, tl);
         String st = up(ar.getStatus());
-        if (!st.equals("SUBMITTED") && !st.equals("PENDING")) {
+        if (!st.equals("SUBMITTED")) {
             throw new AppException(
-                    "Chỉ gửi được ứng viên cho yêu cầu đang chờ xử lý (hiện tại: " + label(st) + ")",
+                    "Chỉ gửi được ứng viên cho yêu cầu RM đã duyệt (hiện tại: " + label(st) + ")",
                     HttpStatus.CONFLICT);
         }
         Staff candidate = resolveCandidate(ar, tl, req.getCandidateStaffId());
@@ -345,16 +353,16 @@ public class AllocationRequestService {
         ar.setRequestedStaff(candidate);
         ar.setReviewedByTl(tl);
         ar.setReviewNote(withWarning(capacityWarning(candidate, ar), req.getNote()));
-        ar.setStatus("REVIEWED"); // TL đã gửi ứng viên, chờ PM duyệt
+        ar.setStatus("REVIEWED"); // TL đã gửi ứng viên, chờ RM quyết định
         AllocationRequest saved = reqRepo.save(ar);
         auditEntity(saved, "SEND_CANDIDATE", statusJson(old), statusJson("REVIEWED"));
         return toDto(saved);
     }
 
     /**
-     * TL ĐỔI LẠI ứng viên đã gửi, khi PM chưa duyệt cũng chưa từ chối (REVIEWED).
-     * Trước đây TL phải chờ PM bấm Từ chối mới chọn lại được người — chọn nhầm là
-     * kẹt. Trạng thái giữ nguyên REVIEWED, chỉ thay người và ghi chú.
+     * TL ĐỔI LẠI ứng viên đã gửi, khi RM chưa quyết định (REVIEWED). Trước đây TL
+     * phải chờ RM bấm Từ chối mới chọn lại được người — chọn nhầm là kẹt. Trạng
+     * thái giữ nguyên REVIEWED, chỉ thay người và ghi chú.
      */
     @Transactional
     public AllocationRequestDto changeCandidate(Long id, ConfirmAllocationReq req) {
@@ -365,7 +373,7 @@ public class AllocationRequestService {
         String st = up(ar.getStatus());
         if (!st.equals("REVIEWED")) {
             throw new AppException(
-                    "Chỉ đổi được ứng viên khi yêu cầu đang chờ PM duyệt (hiện tại: " + label(st) + ")",
+                    "Chỉ đổi được ứng viên khi yêu cầu đang chờ RM quyết định (hiện tại: " + label(st) + ")",
                     HttpStatus.CONFLICT);
         }
 
@@ -455,17 +463,25 @@ public class AllocationRequestService {
         return candidate;
     }
 
-    // ── PM duyệt / từ chối ứng viên TL gửi ──────────────────────────────
+    // ── RM: nhận / từ chối ứng viên TL gửi (bước quyết định cuối) ────────
 
     /**
-     * PM DUYỆT ứng viên TL đã gửi (REVIEWED → ALLOCATED): kiểm tra trùng phân bổ
+     * RM NHẬN ứng viên TL gửi (REVIEWED → ALLOCATED): kiểm tra trùng phân bổ
      * và trần công suất, sinh 1 dòng allocation cho ứng viên rồi chạy kiểm tra
-     * over-allocation (GBR-01). Chỉ PM tạo yêu cầu mới được duyệt.
+     * over-allocation (GBR-01). RM duyệt được yêu cầu của MỌI PM, không đòi
+     * ownership.
+     *
+     * <p>"Nhận nhưng nhân sự bị xung đột" KHÔNG phải một nút riêng: nếu ứng
+     * viên đang vượt trần công suất, {@link #capacityWarning} vẫn ghi cảnh báo
+     * vào reviewNote, và {@code checkAndCreateConflictCase} bên dưới tự sinh
+     * một conflict case ngay sau khi allocation được tạo — RM vẫn bấm đúng MỘT
+     * nút "Nhận", hệ thống tự biết có xung đột hay không và tự mở hồ sơ xung
+     * đột (RM xử lý tiếp ở màn "Xung đột phân bổ") thay vì bắt RM tự đánh giá
+     * rồi chọn nhầm nút.
      */
     @Transactional
-    public AllocationRequestDto approve(Long id) {
+    public AllocationRequestDto acceptCandidate(Long id) {
         AllocationRequest ar = getActive(id);
-        requireOwnerPm(ar);
         String st = up(ar.getStatus());
         if (!st.equals("REVIEWED")) {
             throw new AppException(
@@ -568,36 +584,26 @@ public class AllocationRequestService {
         em.flush();
         conflictService.checkAndCreateConflictCase(candidate.getStaffId());
 
+        // Đồng bộ người phụ trách sang Azure DevOps theo EMAIL, nếu yêu cầu này
+        // gắn 1 task đã có work item liên kết. Cố ý KHÔNG chặn việc nhận ứng
+        // viên nếu Azure lỗi/chưa cấu hình — allocation trong PRMS đã là sự
+        // thật, Azure chỉ là bản phản chiếu; lỗi đồng bộ chỉ ghi cảnh báo vào
+        // reviewNote để RM biết mà tự đồng bộ tay sau.
+        if (taskId != null && ar.getTask() != null && ar.getTask().getAzureWorkItemId() != null
+                && azure.isConfigured()) {
+            try {
+                azure.assignWorkItem(ar.getTask().getAzureWorkItemId(), candidate.getEmail());
+            } catch (Exception ex) {
+                log.warn("Không đồng bộ được AssignedTo lên Azure cho work item {}: {}",
+                        ar.getTask().getAzureWorkItemId(), ex.getMessage());
+                ar.setReviewNote(withWarning(
+                        "[Azure] Không đồng bộ được người phụ trách lên work item — tự đổi tay trên Azure nếu cần.",
+                        ar.getReviewNote()));
+            }
+        }
+
         AllocationRequest saved = reqRepo.save(ar);
         auditEntity(saved, "APPROVE", statusJson("REVIEWED"), statusJson("ALLOCATED"));
-        return toDto(saved);
-    }
-
-    /**
-     * PM TỪ CHỐI ứng viên TL gửi (REVIEWED → SUBMITTED): trả yêu cầu về hàng đợi
-     * để TL chọn người khác, kèm lý do. Không sinh allocation, không thêm trạng
-     * thái mới (giữ nguyên chk_ar_status).
-     */
-    @Transactional
-    public AllocationRequestDto reject(Long id, RejectAllocationReq req) {
-        AllocationRequest ar = getActive(id);
-        requireOwnerPm(ar);
-        String st = up(ar.getStatus());
-        if (!st.equals("REVIEWED")) {
-            throw new AppException(
-                    "Chỉ từ chối được yêu cầu TL đã gửi ứng viên (hiện tại: " + label(st) + ")",
-                    HttpStatus.CONFLICT);
-        }
-        String reason = (req != null && req.getReason() != null && !req.getReason().isBlank())
-                ? req.getReason().trim()
-                : "PM không chấp nhận ứng viên này";
-        String rejected = ar.getRequestedStaff() != null ? ar.getRequestedStaff().getFullName() : "ứng viên";
-
-        ar.setReviewNote("PM từ chối " + rejected + ": " + reason);
-        ar.setRequestedStaff(null); // trả về hàng đợi, TL chọn lại
-        ar.setStatus("SUBMITTED");
-        AllocationRequest saved = reqRepo.save(ar);
-        auditEntity(saved, "REJECT", statusJson("REVIEWED"), statusJson("SUBMITTED"));
         return toDto(saved);
     }
 
@@ -607,7 +613,10 @@ public class AllocationRequestService {
         AllocationRequest ar = getActive(id);
         requireAssignedTl(ar, tl);
         String st = up(ar.getStatus());
-        if (!st.equals("SUBMITTED") && !st.equals("PENDING")) {
+        // PENDING nay là "chờ RM duyệt yêu cầu" — TL chưa thấy được yêu cầu ở
+        // trạng thái này (listForTl chỉ hiện SUBMITTED trở lên), nên bỏ PENDING
+        // khỏi điều kiện cho phép, chỉ còn SUBMITTED (TL đang cầm, chưa gửi ai).
+        if (!st.equals("SUBMITTED")) {
             throw new AppException("Yêu cầu đã được xử lý (hiện tại: " + label(st) + ")", HttpStatus.CONFLICT);
         }
         ar.setReviewedByTl(tl);
@@ -615,6 +624,110 @@ public class AllocationRequestService {
         ar.setStatus("CONFLICTED");
         AllocationRequest saved = reqRepo.save(ar);
         auditEntity(saved, "RAISE_CONFLICT", statusJson(st), statusJson("CONFLICTED"));
+        return toDto(saved);
+    }
+
+    // ── RM: duyệt yêu cầu trước khi tới TL, và quyết định cuối trên ứng viên TL gửi ──
+    // Trước đây PM vừa tạo yêu cầu vừa duyệt ứng viên cuối cùng (approve()/reject()
+    // ở trên) — PM tự quyết cho chính dự án của mình. Nay tách làm hai người:
+    //   PM tạo (PENDING) → RM duyệt yêu cầu (SUBMITTED, mở cho TL thấy)
+    //     → TL chọn ứng viên (REVIEWED) → RM quyết định cuối (ALLOCATED / SUBMITTED lại).
+    // RM không phải chủ sở hữu yêu cầu như PM, nên các hàm dưới đây KHÔNG gọi
+    // requireOwnerPm — RM có quyền xử lý yêu cầu của MỌI PM.
+
+    /** Hộp thư của RM — mặc định PENDING + REVIEWED (hai điểm cần RM hành động). */
+    public List<AllocationRequestDto> listForRm(String status) {
+        String filter = (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status))
+                ? status.trim() : null;
+        return reqRepo.findForRm(filter).stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    /**
+     * RM DUYỆT một yêu cầu nguồn lực vừa tạo (PENDING → SUBMITTED): mở yêu cầu
+     * cho TL được chỉ định nhìn thấy trong hàng đợi của họ. Đây là cửa gác đầu
+     * tiên — RM xác nhận nhu cầu là hợp lý trước khi TL mất công tìm người.
+     */
+    @Transactional
+    public AllocationRequestDto approveRequest(Long id) {
+        AllocationRequest ar = getActive(id);
+        String st = up(ar.getStatus());
+        if (!st.equals("PENDING")) {
+            throw new AppException(
+                    "Chỉ duyệt được yêu cầu đang chờ RM duyệt (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+        ar.setStatus("SUBMITTED");
+        AllocationRequest saved = reqRepo.save(ar);
+        auditEntity(saved, "RM_APPROVE_REQUEST", statusJson("PENDING"), statusJson("SUBMITTED"));
+        return toDto(saved);
+    }
+
+    /**
+     * RM TỪ CHỐI một yêu cầu nguồn lực (PENDING → CANCELLED), kèm lý do bắt
+     * buộc để PM biết đường sửa lại. Không sinh allocation, không mở cho TL.
+     */
+    @Transactional
+    public AllocationRequestDto rejectRequest(Long id, RejectAllocationReq req) {
+        AllocationRequest ar = getActive(id);
+        String st = up(ar.getStatus());
+        if (!st.equals("PENDING")) {
+            throw new AppException(
+                    "Chỉ từ chối được yêu cầu đang chờ RM duyệt (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+        String reason = (req != null && req.getReason() != null && !req.getReason().isBlank())
+                ? req.getReason().trim() : null;
+        if (reason == null) {
+            throw new AppException("Cần nêu lý do khi từ chối yêu cầu nguồn lực", HttpStatus.BAD_REQUEST);
+        }
+        ar.setReviewNote("RM từ chối yêu cầu: " + reason);
+        ar.setStatus("CANCELLED");
+        AllocationRequest saved = reqRepo.save(ar);
+        auditEntity(saved, "RM_REJECT_REQUEST", statusJson("PENDING"), statusJson("CANCELLED"));
+        return toDto(saved);
+    }
+
+    /**
+     * RM xem tải/hồ sơ của ứng viên TL đã gửi cho MỘT yêu cầu bất kỳ (không cần
+     * là PM sở hữu) — cùng dữ liệu CandidateWorkloadDto với màn PM cũ (đỉnh tải
+     * theo ngày, việc đang chồng lịch, có bị chặn cứng hay không), phục vụ RM
+     * "đánh giá mức độ phù hợp" trước khi quyết định.
+     */
+    public List<CandidateWorkloadDto> candidatesForRm(Long id) {
+        AllocationRequest ar = getActive(id);
+        Staff candidate = ar.getRequestedStaff();
+        if (candidate == null) {
+            return List.of();
+        }
+        return List.of(workloadOf(candidate, ar));
+    }
+
+    /**
+     * RM TỪ CHỐI ứng viên TL gửi, kèm lý do bắt buộc (REVIEWED → SUBMITTED): trả
+     * yêu cầu về hàng đợi của TL để chọn người khác. TL cần biết chính xác vì
+     * sao bị từ chối để không lặp lại lựa chọn sai.
+     */
+    @Transactional
+    public AllocationRequestDto declineCandidate(Long id, RejectAllocationReq req) {
+        AllocationRequest ar = getActive(id);
+        String st = up(ar.getStatus());
+        if (!st.equals("REVIEWED")) {
+            throw new AppException(
+                    "Chỉ từ chối được yêu cầu TL đã gửi ứng viên (hiện tại: " + label(st) + ")",
+                    HttpStatus.CONFLICT);
+        }
+        String reason = (req != null && req.getReason() != null && !req.getReason().isBlank())
+                ? req.getReason().trim() : null;
+        if (reason == null) {
+            throw new AppException("Cần nêu lý do khi từ chối ứng viên", HttpStatus.BAD_REQUEST);
+        }
+        String rejected = ar.getRequestedStaff() != null ? ar.getRequestedStaff().getFullName() : "ứng viên";
+
+        ar.setReviewNote("RM từ chối " + rejected + ": " + reason);
+        ar.setRequestedStaff(null); // trả về hàng đợi, TL chọn lại
+        ar.setStatus("SUBMITTED");
+        AllocationRequest saved = reqRepo.save(ar);
+        auditEntity(saved, "RM_DECLINE_CANDIDATE", statusJson("REVIEWED"), statusJson("SUBMITTED"));
         return toDto(saved);
     }
 
@@ -886,9 +999,9 @@ public class AllocationRequestService {
     /** Nhãn tiếng Việt của trạng thái, dùng trong thông báo lỗi cho TL/PM. */
     private String label(String status) {
         return switch (up(status)) {
-            case "PENDING"    -> "Chờ xử lý";
-            case "SUBMITTED"  -> "Đã gửi";
-            case "REVIEWED"   -> "Chờ PM duyệt";
+            case "PENDING"    -> "Chờ RM duyệt";
+            case "SUBMITTED"  -> "Đang mở cho TL";
+            case "REVIEWED"   -> "Chờ RM quyết định";
             case "ALLOCATED"  -> "Đã phân bổ";
             case "CONFLICTED" -> "Xung đột";
             case "CANCELLED"  -> "Đã huỷ";
