@@ -73,6 +73,11 @@ dependencies {
     // kéo theo dù project đã có spring-boot-starter-data-jpa.
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 
+    // Spring Boot 4.0 tách TestRestTemplate ra module riêng (trước đây có sẵn
+    // trong spring-boot-starter-test) -- cần khai báo riêng để dùng trong
+    // Integration test (*IT.java) gọi API HTTP thật.
+    testImplementation("org.springframework.boot:spring-boot-resttestclient")
+
     // Test tự dựng ObjectMapper riêng (không @Autowired từ context, xem lý do ở
     // ConflictControllerTest) nên cần khai báo module xử lý LocalDate/OffsetDateTime
     // tường minh — không có nó Jackson ném InvalidDefinitionException khi
