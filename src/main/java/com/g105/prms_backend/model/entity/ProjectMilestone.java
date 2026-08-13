@@ -76,6 +76,17 @@ public class ProjectMilestone {
     @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
 
+    /**
+     * BF-03 / UC-30 — đồng bộ Azure DevOps: id work item bên Azure và trạng thái
+     * sync (SYNCED | NOT_SYNCED | FAILED). Cột additive (nullable), Hibernate
+     * ddl-auto=update tự thêm. Sync là bước tự động của System khi tạo milestone.
+     */
+    @Column(name = "azure_work_item_id")
+    private Long azureWorkItemId;
+
+    @Column(name = "azure_sync_status", length = 20)
+    private String azureSyncStatus;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 

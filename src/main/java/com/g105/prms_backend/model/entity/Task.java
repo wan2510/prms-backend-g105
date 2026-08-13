@@ -124,6 +124,17 @@ public class Task {
     private BigDecimal plannedHours;
 
     /**
+     * BF-03 (step 9): kỹ năng & cấp bậc yêu cầu để làm task (docs: "skill, level").
+     * Lưu id thô tới danh mục SkillSet / JobLevel (giống project_type_id) — cột
+     * additive nullable, Hibernate ddl-auto=update tự thêm.
+     */
+    @Column(name = "required_skill_id")
+    private Integer requiredSkillId;
+
+    @Column(name = "job_level_id")
+    private Integer jobLevelId;
+
+    /**
      * PM đã tạo task, lưu dạng id thô chứ không phải quan hệ @ManyToOne tới
      * {@link Staff} như các khoá ngoại còn lại của entity này.
      */

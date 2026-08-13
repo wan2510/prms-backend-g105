@@ -44,6 +44,8 @@ public class PlanningService {
     private final ProjectScopeRepository scopeRepo;
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
+    /** BF-03/UC-30: đồng bộ scope & milestone sang Azure (an toàn, không chặn nghiệp vụ). */
+    private final AzureDevOpsClient azure;
 
     // ── ProjectMilestone (UC-21) ───────────────────────────────────────────────
 
@@ -67,7 +69,10 @@ public class PlanningService {
                 .status("PENDING")
                 .deleted(false)
                 .build();
-        return toDto(milestoneRepo.save(m));
+        ProjectMilestone saved = milestoneRepo.save(m);
+        // BF-03 (step 8.3): "Synchronizes with Azure" — bước tự động khi tạo milestone.
+        pushMilestoneToAzureSafe(saved);
+        return toDto(saved);
     }
 
     @Transactional
@@ -107,7 +112,10 @@ public class PlanningService {
                 .notes(req.getNotes())
                 .deleted(false)
                 .build();
-        return toDto(scopeRepo.save(s));
+        ProjectScope saved = scopeRepo.save(s);
+        // BF-03 (step 7.3): "Synchronizes with Azure" — bước tự động khi tạo scope.
+        pushScopeToAzureSafe(saved);
+        return toDto(saved);
     }
 
     @Transactional
@@ -122,6 +130,56 @@ public class PlanningService {
         s.setNotes(req.getNotes());
         s.setUpdatedAt(OffsetDateTime.now());
         return toDto(scopeRepo.save(s));
+    }
+
+    // ── BF-03/UC-30: đồng bộ Azure (an toàn, GBR-08: lỗi sync KHÔNG chặn nghiệp vụ) ──
+
+    /** Tạo work item "Feature" bên Azure cho milestone nếu dự án đã liên kết & Azure đã cấu hình. */
+    private void pushMilestoneToAzureSafe(ProjectMilestone m) {
+        Project project = m.getProject();
+        String azureProjectId = project != null ? project.getAzureDevopsProjectId() : null;
+        if (!azure.isConfigured() || azureProjectId == null || azureProjectId.isBlank()) {
+            m.setAzureSyncStatus("NOT_SYNCED");
+            milestoneRepo.save(m);
+            return;
+        }
+        try {
+            var wi = azure.createWorkItem(azureProjectId, "Feature", m.getName(),
+                    m.getDescription() != null ? m.getDescription() : "");
+            if (wi != null && wi.getId() != null) {
+                m.setAzureWorkItemId(wi.getId());
+                m.setAzureSyncStatus("SYNCED");
+            } else {
+                m.setAzureSyncStatus("NOT_SYNCED");
+            }
+        } catch (Exception e) {
+            m.setAzureSyncStatus("FAILED");
+        }
+        milestoneRepo.save(m);
+    }
+
+    /** Tạo work item "User Story" bên Azure cho scope item nếu dự án đã liên kết & Azure đã cấu hình. */
+    private void pushScopeToAzureSafe(ProjectScope s) {
+        Project project = s.getProject();
+        String azureProjectId = project != null ? project.getAzureDevopsProjectId() : null;
+        if (!azure.isConfigured() || azureProjectId == null || azureProjectId.isBlank()) {
+            s.setAzureSyncStatus("NOT_SYNCED");
+            scopeRepo.save(s);
+            return;
+        }
+        try {
+            var wi = azure.createWorkItem(azureProjectId, "User Story", s.getDescription(),
+                    s.getNotes() != null ? s.getNotes() : "");
+            if (wi != null && wi.getId() != null) {
+                s.setAzureWorkItemId(wi.getId());
+                s.setAzureSyncStatus("SYNCED");
+            } else {
+                s.setAzureSyncStatus("NOT_SYNCED");
+            }
+        } catch (Exception e) {
+            s.setAzureSyncStatus("FAILED");
+        }
+        scopeRepo.save(s);
     }
 
     // ── helpers phân quyền ──────────────────────────────────────────────

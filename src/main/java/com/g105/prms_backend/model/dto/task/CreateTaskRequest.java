@@ -72,6 +72,12 @@ public class CreateTaskRequest {
     @DecimalMax(value = "9999.99", message = "Số giờ kế hoạch quá lớn")
     private BigDecimal plannedHours;
 
+    /** BF-03: kỹ năng yêu cầu (id danh mục SkillSet, tuỳ chọn). */
+    private Integer requiredSkillId;
+
+    /** BF-03: cấp bậc yêu cầu (id danh mục JobLevel, tuỳ chọn). */
+    private Integer jobLevelId;
+
     /** ProjectMilestone (tuỳ chọn) để gắn task vào — thuộc cùng dự án. */
     private Long milestoneId;
 

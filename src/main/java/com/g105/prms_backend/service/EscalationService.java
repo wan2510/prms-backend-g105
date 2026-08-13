@@ -88,8 +88,8 @@ public class EscalationService {
     public EscalationDto escalate(CreateEscalationRequest req) {
         var c = conflictRepo.findById(req.getConflictCaseId())
             .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
-        if (!"Escalated".equals(c.getStatus())) {
-            c.setStatus("Escalated");
+        if (!"RAISING".equals(c.getStatus())) {
+            c.setStatus("RAISING");
             c.setUpdatedAt(OffsetDateTime.now());
             conflictRepo.save(c);
         }
@@ -190,7 +190,7 @@ public class EscalationService {
         var saved = escalationRepo.save(e);
 
         var c = saved.getConflictCase();
-        c.setStatus("Closed");
+        c.setStatus("CLOSED");
         c.setUpdatedAt(OffsetDateTime.now());
         conflictRepo.save(c);
 

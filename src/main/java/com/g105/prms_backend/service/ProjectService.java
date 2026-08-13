@@ -14,6 +14,7 @@ import com.g105.prms_backend.model.dto.project.ProjectDto;
 import com.g105.prms_backend.model.dto.project.UpdateProjectRequest;
 import com.g105.prms_backend.model.entity.Project;
 import com.g105.prms_backend.repository.ProjectRepository;
+import com.g105.prms_backend.repository.ProjectTypeRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -32,6 +33,8 @@ public class ProjectService {
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
     private final AzureDevOpsClient azureClient;
+    /** BF-03: dùng để lấy tên loại dự án cho DTO. */
+    private final ProjectTypeRepository projectTypeRepo;
 
     public List<ProjectDto> listMine() {
         // SCR-27: Director xem read-only TOÀN BỘ dự án; PM chỉ thấy dự án mình sở hữu.
@@ -72,6 +75,8 @@ public class ProjectService {
                 .ownerPm(currentUser.getStaff())
                 .status(normalizeStatus(req.getStatus()))
                 .azureDevopsProjectId(azureKey)
+                .description(req.getDescription())
+                .projectTypeId(req.getProjectTypeId()) // null → prePersist mặc định = 1
                 .startDate(req.getStartDate())
                 .endDate(req.getEndDate())
                 .deleted(false)
@@ -98,6 +103,8 @@ public class ProjectService {
         }
         if (req.getStartDate() != null) project.setStartDate(req.getStartDate());
         if (req.getEndDate() != null) project.setEndDate(req.getEndDate());
+        if (req.getDescription() != null) project.setDescription(req.getDescription());
+        if (req.getProjectTypeId() != null) project.setProjectTypeId(req.getProjectTypeId());
         return toDto(projectRepo.save(project));
     }
 
@@ -142,9 +149,15 @@ public class ProjectService {
     }
 
     private ProjectDto toDto(Project p) {
+        String typeName = p.getProjectTypeId() == null ? null
+                : projectTypeRepo.findById(p.getProjectTypeId())
+                        .map(t -> t.getName()).orElse(null);
         return ProjectDto.builder()
                 .projectId(p.getProjectId())
                 .projectName(p.getProjectName())
+                .description(p.getDescription())
+                .projectTypeId(p.getProjectTypeId())
+                .projectTypeName(typeName)
                 .status(p.getStatus())
                 .azureDevopsProjectId(p.getAzureDevopsProjectId())
                 .ownerPmId(p.getOwnerPm() != null ? p.getOwnerPm().getStaffId() : null)

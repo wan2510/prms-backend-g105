@@ -17,7 +17,10 @@ import java.util.List;
 public class ProjectTypeController {
     private final DictionaryService svc;
 
+    // BF-03: PM (và Director) cần đọc danh mục loại dự án để chọn khi tạo/sửa dự án.
+    // Override quyền GET rộng hơn class-level ADMIN; create/update/toggle vẫn ADMIN.
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','PROJECT_MANAGER','DIRECTOR','RESOURCE_MANAGER')")
     public List<DictionaryItemDto> getAll() { return svc.getProjectTypes(); }
 
     @PostMapping

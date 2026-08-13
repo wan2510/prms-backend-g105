@@ -25,6 +25,8 @@ import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.TaskRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
+import com.g105.prms_backend.repository.JobLevelRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -46,6 +48,9 @@ public class TaskService {
     private final AzureDevOpsClient azure;
     private final WorkingDayService workingDayService;
     private final EffortCalculationService effortCalc;
+    /** BF-03: lấy tên kỹ năng / cấp bậc yêu cầu cho DTO. */
+    private final SkillsetRepository skillsetRepo;
+    private final JobLevelRepository jobLevelRepo;
 
     // ── đọc ─────────────────────────────────────────────────────────────
 
@@ -115,6 +120,8 @@ public class TaskService {
                 .startDate(req.getStartDate())
                 .dueDate(req.getDueDate())
                 .plannedHours(req.getPlannedHours())
+                .requiredSkillId(req.getRequiredSkillId())
+                .jobLevelId(req.getJobLevelId())
                 .status(normalizeStatus(req.getStatus()))
                 .azureSyncStatus("NOT_SYNCED")
                 .deleted(false)
@@ -149,6 +156,8 @@ public class TaskService {
         if (req.getStartDate() != null) task.setStartDate(req.getStartDate());
         if (req.getDueDate() != null) task.setDueDate(req.getDueDate());
         if (req.getPlannedHours() != null) task.setPlannedHours(req.getPlannedHours());
+        if (req.getRequiredSkillId() != null) task.setRequiredSkillId(req.getRequiredSkillId());
+        if (req.getJobLevelId() != null) task.setJobLevelId(req.getJobLevelId());
         requireUsableSchedule(task.getStartDate(), task.getDueDate());
         if (task.getPlannedHours() == null) {
             throw new AppException(
@@ -411,6 +420,12 @@ public class TaskService {
                 .startDate(t.getStartDate())
                 .dueDate(t.getDueDate())
                 .plannedHours(t.getPlannedHours())
+                .requiredSkillId(t.getRequiredSkillId())
+                .requiredSkillName(t.getRequiredSkillId() == null ? null
+                        : skillsetRepo.findById(t.getRequiredSkillId()).map(s -> s.getName()).orElse(null))
+                .jobLevelId(t.getJobLevelId())
+                .jobLevelName(t.getJobLevelId() == null ? null
+                        : jobLevelRepo.findById(t.getJobLevelId()).map(l -> l.getName()).orElse(null))
                 // Mức chiếm dụng được tính lại mỗi lần trả về, không lưu trong DB,
                 // nên luôn khớp với ngày và giờ kế hoạch hiện tại của task.
                 .effortPercent(effortCalc.forDisplay(
