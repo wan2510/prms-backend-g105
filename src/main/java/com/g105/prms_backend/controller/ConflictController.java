@@ -102,8 +102,9 @@ public class ConflictController {
         return svc.staffAllocationCalendar(staffId, from, to);
     }
 
+    // BF-05 (step 3): TL/PM/RM đều được khởi động phân tích (mở cổng đề xuất phương án).
     @PostMapping("/{id}/analyse")
-    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD')")
     public ResponseEntity<Void> analyse(@PathVariable Long id) {
         svc.analyse(id); 
         return ResponseEntity.ok().build();
