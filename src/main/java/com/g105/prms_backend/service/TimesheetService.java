@@ -113,6 +113,32 @@ public class TimesheetService {
         timesheetRepo.save(ts);
     }
 
+    /**
+     * BF-07 (step 14): Staff SỬA & NỘP LẠI một timesheet đã bị TỪ CHỐI.
+     * Cập nhật số giờ / ghi chú rồi đưa về SUBMITTED để TL/PM duyệt lại; xoá dấu
+     * từ chối & người duyệt cũ. Chỉ chủ sở hữu và chỉ bản REJECTED mới sửa được.
+     */
+    @Transactional
+    public TimesheetDto resubmit(Long id, CreateTimesheetRequest req) {
+        Integer me = currentUser.getStaff().getStaffId();
+        Timesheet ts = timesheetRepo.findById(id)
+                .filter(t -> !t.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy timesheet", HttpStatus.NOT_FOUND));
+        if (ts.getStaff() == null || !me.equals(ts.getStaff().getStaffId())) {
+            throw new AppException("Chỉ được sửa timesheet của chính mình", HttpStatus.FORBIDDEN);
+        }
+        if (!"REJECTED".equals(ts.getStatus())) {
+            throw new AppException("Chỉ sửa & nộp lại được timesheet đã bị từ chối", HttpStatus.CONFLICT);
+        }
+        if (req.getLoggedHours() != null) ts.setLoggedHours(req.getLoggedHours());
+        ts.setNote(req.getNote());
+        ts.setStatus("SUBMITTED");
+        ts.setRejectReason(null);
+        ts.setReviewedBy(null);
+        ts.setReviewedAt(null);
+        return toDto(timesheetRepo.save(ts));
+    }
+
     // ── Reviewer (TL / PM) ──────────────────────────────────────────────
 
     public List<TimesheetDto> listForReview(String scope, String status) {

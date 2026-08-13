@@ -1,5 +1,5 @@
 package com.g105.prms_backend.model.dto.escalation;
-import jakarta.validation.constraints.NotBlank; import lombok.Data;
+import lombok.Data;
 /**
  * Quyết định cuối cùng của giám đốc cho một escalation case.
  *
@@ -11,5 +11,12 @@ import jakarta.validation.constraints.NotBlank; import lombok.Data;
  * ghi được một lần; gọi lại lần nữa sẽ bị từ chối để giữ tính bất biến của phán quyết.</p>
  */
 @Data public class DirectorDecisionRequest {
-    /** Nội dung phán quyết dạng văn bản; bắt buộc vì đây là căn cứ để RM thực thi và để đối chiếu về sau. */
-    @NotBlank String decisionText; }
+    /**
+     * BF-06 (step 7.1): true = Director BỎ PHIẾU ĐỒNG Ý phương án khuyến nghị của
+     * RM (recommendedOption) — không cần nhập text. false = Director tự ra phán
+     * quyết mới (step 7.2), khi đó decisionText là bắt buộc.
+     */
+    boolean approveRecommended;
+
+    /** Nội dung phán quyết mới; bắt buộc khi KHÔNG chọn đồng ý phương án khuyến nghị. */
+    String decisionText; }

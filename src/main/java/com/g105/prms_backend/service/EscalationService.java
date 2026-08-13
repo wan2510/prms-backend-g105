@@ -201,14 +201,28 @@ public class EscalationService {
         if (e.getDirectorDecision() != null)
             throw new AppException("Quyết định đã được ghi nhận và không thể thay đổi (GBR-05)", HttpStatus.CONFLICT);
 
-        e.setDirectorDecision(req.getDecisionText());
+        // BF-06 (step 7): Director bỏ phiếu đồng ý phương án khuyến nghị của RM,
+        // HOẶC tự ra phán quyết mới bằng văn bản.
+        String decisionText;
+        if (req.isApproveRecommended()) {
+            String rec = e.getRecommendedOption();
+            if (rec == null || rec.isBlank())
+                throw new AppException("Vụ việc chưa có phương án khuyến nghị để bỏ phiếu đồng ý.", HttpStatus.BAD_REQUEST);
+            decisionText = "[ĐỒNG Ý PHƯƠNG ÁN KHUYẾN NGHỊ] " + rec;
+        } else {
+            if (req.getDecisionText() == null || req.getDecisionText().isBlank())
+                throw new AppException("Nhập nội dung phán quyết, hoặc chọn đồng ý phương án khuyến nghị.", HttpStatus.BAD_REQUEST);
+            decisionText = req.getDecisionText().trim();
+        }
+
+        e.setDirectorDecision(decisionText);
         e.setDecisionAt(OffsetDateTime.now());
         e.setStatus("DECIDED");
         e.setUpdatedAt(OffsetDateTime.now());
         var saved = escalationRepo.save(e);
 
-        audit("APPROVE", saved, null, "{\"directorDecision\":\"" + req.getDecisionText().replace("\"", "'") + "\"}");
-        notifyOutcome(saved, "Giám đốc đã ra quyết định", req.getDecisionText());   // UC-37
+        audit("APPROVE", saved, null, "{\"directorDecision\":\"" + decisionText.replace("\"", "'") + "\"}");
+        notifyOutcome(saved, "Giám đốc đã ra quyết định", decisionText);   // UC-37
         return toDto(saved);
     }
 

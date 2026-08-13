@@ -64,6 +64,13 @@ public class TimesheetController {
         return ResponseEntity.noContent().build();
     }
 
+    /** BF-07 (step 14) — Staff sửa & nộp lại timesheet đã bị từ chối (REJECTED → SUBMITTED). */
+    @PatchMapping("/{id}/resubmit")
+    @PreAuthorize("hasRole('STAFF')")
+    public TimesheetDto resubmit(@PathVariable Long id, @Valid @RequestBody CreateTimesheetRequest req) {
+        return svc.resubmit(id, req);
+    }
+
     // ── Reviewer (TL / PM) ──────────────────────────────────────────────
 
     /** FT-47 — TL (team) / PM (project) xem timesheet cần duyệt. */
