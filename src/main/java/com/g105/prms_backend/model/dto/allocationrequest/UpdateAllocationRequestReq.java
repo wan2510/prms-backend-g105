@@ -38,9 +38,6 @@ public class UpdateAllocationRequestReq {
     /** Tuỳ chọn: đổi/gỡ task cụ thể cần người (null = gỡ liên kết task). */
     private Long taskId;
 
-    /** TL phụ trách. Null = không chỉ định, mọi TL đều thấy. */
-    private Integer assignedTlStaffId;
-
     private Integer jobPositionId;
     private Integer jobLevelId;
     /** Kỹ năng bắt buộc sau khi sửa; gửi lên là thay thế toàn bộ danh sách cũ

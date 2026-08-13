@@ -36,6 +36,7 @@ import com.g105.prms_backend.repository.TeamRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
 import com.g105.prms_backend.util.HrStatus;
 import com.g105.prms_backend.util.PasswordGenerator;
+import com.g105.prms_backend.util.StaffAccountGenerator;
 
 import lombok.RequiredArgsConstructor;
 
@@ -203,20 +204,33 @@ public class StaffManagementService {
 
     @Transactional
     public StaffMemberDto create(CreateStaffRequest req) {
-        // BR-01 / AF-02: unique employee code + email (+ username for the account)
-        assertEmployeeCodeFree(req.getEmployeeCode(), null);
-        boolean dup = userRepo.findByUsernameAndDeletedFalse(req.getUsername()).isPresent()
-                || userRepo.findByEmailAndDeletedFalse(req.getEmail()).isPresent();
-        if (dup) {
-            throw new AppException("This employee code or email is already in use.",
-                    HttpStatus.CONFLICT);
+        // Email luôn phải duy nhất. Mã nhân viên / tên đăng nhập nay TỰ SINH khi để
+        // trống (theo vai trò + họ tên + số thứ tự = id nhân sự do DB sinh, an toàn
+        // khi hai HR tạo cùng lúc). Nếu luồng import có gửi thì vẫn kiểm tra trùng.
+        if (userRepo.findByEmailAndDeletedFalse(req.getEmail()).isPresent()) {
+            throw new AppException("Email này đã được sử dụng.", HttpStatus.CONFLICT);
+        }
+        boolean genCode = isBlank(req.getEmployeeCode());
+        boolean genUser = isBlank(req.getUsername());
+        if (!genCode) {
+            assertEmployeeCodeFree(req.getEmployeeCode(), null);
+        }
+        if (!genUser && userRepo.findByUsernameAndDeletedFalse(req.getUsername()).isPresent()) {
+            throw new AppException("Tên đăng nhập này đã được sử dụng.", HttpStatus.CONFLICT);
         }
         if (req.getEndDate() != null && req.getEndDate().isBefore(req.getStartDate())) {
             throw new AppException("Ngày kết thúc phải sau ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
 
+        Role role = resolveRole(req.getSystemRole());
+
+        // Cột employee_code ở DB là NOT NULL nên KHÔNG chèn null ở lần insert đầu.
+        // Khi tự sinh: chèn một mã TẠM duy nhất để lấy staffId (DB tự tăng), rồi
+        // cập nhật sang mã thật theo id ngay bên dưới.
         Staff staff = Staff.builder()
-                .employeeCode(req.getEmployeeCode())
+                .employeeCode(genCode
+                        ? "TMP-" + java.util.UUID.randomUUID().toString().substring(0, 12)
+                        : req.getEmployeeCode())
                 .fullName(req.getFullName())
                 .phone(req.getPhone())
                 .contractType(req.getContractType() != null ? req.getContractType() : "FULL_TIME")
@@ -229,15 +243,26 @@ public class StaffManagementService {
                 .department(req.getDepartment())
                 .skills(resolveSkills(req.getSkillIds()))
                 .build();
+        staff = staffRepo.save(staff); // lấy staffId (DB tự tăng) = số thứ tự
+
+        int seq = staff.getStaffId();
+        String employeeCode = genCode
+                ? uniqueEmployeeCode(role.getCode(), seq)
+                : req.getEmployeeCode();
+        staff.setEmployeeCode(employeeCode);
         staff = staffRepo.save(staff);
+
+        String username = genUser
+                ? uniqueUsername(req.getFullName(), seq)
+                : req.getUsername();
 
         String temporaryPassword = PasswordGenerator.generate();
         Account account = Account.builder()
                 .staff(staff)
-                .username(req.getUsername())
+                .username(username)
                 .email(req.getEmail())
                 .passwordHash(passwordEncoder.encode(temporaryPassword))
-                .role(resolveRole(req.getSystemRole()))
+                .role(role)
                 .status(HrStatus.ACCOUNT_ACTIVE)
                 .build();
         userRepo.save(account);
@@ -248,6 +273,32 @@ public class StaffManagementService {
         StaffMemberDto dto = toDto(staff);
         dto.setTemporaryPassword(temporaryPassword);
         return dto;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    /** Mã nhân viên tự sinh (ROLE-###), đảm bảo không trùng (rất hiếm khi phải nới). */
+    private String uniqueEmployeeCode(String roleCode, int seq) {
+        String base = StaffAccountGenerator.employeeCode(roleCode, seq);
+        String code = base;
+        int n = 0;
+        while (staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code).isPresent()) {
+            code = base + "-" + (++n);
+        }
+        return code;
+    }
+
+    /** Tên đăng nhập tự sinh (vd quanna31), đảm bảo không trùng. */
+    private String uniqueUsername(String fullName, int seq) {
+        String base = StaffAccountGenerator.username(fullName, seq);
+        String username = base;
+        int n = 0;
+        while (userRepo.findByUsernameAndDeletedFalse(username).isPresent()) {
+            username = base + (++n);
+        }
+        return username;
     }
 
     // ─────────────────────────── update ───────────────────────────

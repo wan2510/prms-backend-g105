@@ -15,8 +15,9 @@ import lombok.Data;
  * đổi schema), FE gửi lên danh sách `lines`, mỗi dòng là một "nhu cầu" riêng và BE
  * tách thành từng AllocationRequest (mỗi request 1 người).
  *
- * Các trường cấp cao (jobPositionId/jobLevelId/quantity/skillIds/assignedTlStaffId)
- * vẫn được giữ để KHÔNG phá API cũ: nếu `lines` rỗng thì BE tự dựng 1 dòng từ chúng.
+ * Các trường cấp cao (jobPositionId/jobLevelId/quantity/skillIds) vẫn được giữ để
+ * KHÔNG phá API cũ: nếu `lines` rỗng thì BE tự dựng 1 dòng từ chúng. TL KHÔNG còn
+ * do PM chỉ định — hệ thống tự định tuyến theo Vị trí (xem AllocationRequestService).
  *
  * <p>PROJECT_MANAGER gửi (FE → BE) ở BƯỚC ĐẦU TIÊN của luồng xin nhân sự. Yêu
  * cầu tạo ra ở trạng thái SUBMITTED, sau đó về tay TL phụ trách để chọn người,
@@ -37,9 +38,6 @@ public class CreateAllocationRequestReq {
 
     /** Tuỳ chọn: cần người cho 1 task cụ thể. */
     private Long taskId;
-
-    /** TL phụ trách yêu cầu — chỉ TL này thấy & chọn người. Null = mọi TL đều thấy. */
-    private Integer assignedTlStaffId;
 
     // ── Cách gửi cũ (1 vị trí duy nhất) — vẫn dùng được ──
     private Integer jobPositionId;
@@ -93,6 +91,5 @@ public class CreateAllocationRequestReq {
         /** Giờ kế hoạch riêng cho vị trí này; null → dùng plannedHours chung. */
         private BigDecimal plannedHours;
         private List<Integer> skillIds;     // null/rỗng → dùng skillIds chung
-        private Integer assignedTlStaffId;  // null → dùng assignedTlStaffId chung
     }
 }

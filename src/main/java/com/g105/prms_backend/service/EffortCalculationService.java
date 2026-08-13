@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.effort.EffortInterval;
 import com.g105.prms_backend.model.dto.effort.EffortSegmentDto;
+import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.entity.Allocation;
 import com.g105.prms_backend.model.entity.Staff;
@@ -570,6 +571,74 @@ public class EffortCalculationService {
                 .peakPlannedPercent(peakOf(plannedSegments))
                 .reservationConflicts(segmentsAbove(reservedSegments, FULL_CAPACITY))
                 .workloadConflicts(workloadConflicts(reserved, planned, from, to))
+                .build();
+    }
+
+    /**
+     * ALLOCATION EFFORT theo NGÀY cho màn hình dạng lịch (T2–T6). Với mỗi ngày công
+     * trong [from, to], cộng mức phân bổ (reservation) của mọi allocation đang chồng
+     * ngày đó, tách theo từng dự án, và đánh dấu conflict nếu tổng vượt ngưỡng quá
+     * tải. Cuối tuần/ngày lễ bị bỏ ngay tại đây (dùng {@link WorkingDayService}), nên
+     * giao diện chỉ việc vẽ.
+     */
+    public StaffAllocationCalendarDto allocationCalendar(Staff staff, LocalDate from, LocalDate to) {
+        List<EffortInterval> reserved = reservationIntervals(staff.getStaffId(), from, to);
+        BigDecimal threshold = overAllocationThreshold();
+
+        // Thứ tự dự án theo lần xuất hiện đầu tiên — làm HÀNG cho lịch.
+        java.util.LinkedHashMap<Long, String> projectNames = new java.util.LinkedHashMap<>();
+        for (EffortInterval iv : reserved) {
+            if (iv.projectId() != null) {
+                projectNames.putIfAbsent(iv.projectId(), iv.projectName());
+            }
+        }
+
+        List<StaffAllocationCalendarDto.Day> days = new ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (!workingDays.isWorkingDay(d)) {
+                continue;
+            }
+            java.util.LinkedHashMap<Long, BigDecimal> perProject = new java.util.LinkedHashMap<>();
+            BigDecimal total = BigDecimal.ZERO;
+            for (EffortInterval iv : reserved) {
+                if (iv.startDate() == null || iv.endDate() == null
+                        || d.isBefore(iv.startDate()) || d.isAfter(iv.endDate())) {
+                    continue;
+                }
+                perProject.merge(iv.projectId(), iv.percentPerDay(), BigDecimal::add);
+                total = total.add(iv.percentPerDay());
+            }
+            List<StaffAllocationCalendarDto.Cell> cells = new ArrayList<>();
+            for (var e : perProject.entrySet()) {
+                cells.add(StaffAllocationCalendarDto.Cell.builder()
+                        .projectId(e.getKey())
+                        .projectName(projectNames.get(e.getKey()))
+                        .percent(forDisplay(e.getValue()))
+                        .build());
+            }
+            days.add(StaffAllocationCalendarDto.Day.builder()
+                    .date(d)
+                    .dayOfWeek(d.getDayOfWeek().name())
+                    .totalPercent(forDisplay(total))
+                    .conflict(total.compareTo(threshold) > 0)
+                    .cells(cells)
+                    .build());
+        }
+
+        List<StaffAllocationCalendarDto.ProjectRef> projects = new ArrayList<>();
+        for (var e : projectNames.entrySet()) {
+            projects.add(StaffAllocationCalendarDto.ProjectRef.builder()
+                    .projectId(e.getKey()).projectName(e.getValue()).build());
+        }
+
+        return StaffAllocationCalendarDto.builder()
+                .staffId(staff.getStaffId())
+                .fullName(staff.getFullName())
+                .fromDate(from)
+                .toDate(to)
+                .overThreshold(threshold)
+                .projects(projects)
+                .days(days)
                 .build();
     }
 

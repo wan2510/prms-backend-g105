@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.dashboard.StaffDashboardDto;
+import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.dto.staffself.MyAssignmentDto;
 import com.g105.prms_backend.model.entity.Staff;
@@ -65,6 +66,21 @@ public class StaffSelfService {
                     HttpStatus.BAD_REQUEST);
         }
         return effortCalc.timelineOf(me, f, t);
+    }
+
+    /**
+     * ALLOCATION EFFORT theo NGÀY (dạng lịch T2–T6) của CHÍNH người đăng nhập — cho
+     * màn "Công việc của tôi". staffId lấy từ phiên nên không xem được tải người khác.
+     */
+    public StaffAllocationCalendarDto getMyAllocationCalendar(LocalDate from, LocalDate to) {
+        Staff me = currentStaff();
+        LocalDate f = from != null ? from : LocalDate.now().withDayOfMonth(1);
+        LocalDate t = to != null ? to : f.plusMonths(3);
+        if (t.isBefore(f)) {
+            throw new AppException("Khoảng thời gian không hợp lệ: ngày kết thúc trước ngày bắt đầu",
+                    HttpStatus.BAD_REQUEST);
+        }
+        return effortCalc.allocationCalendar(me, f, t);
     }
 
     public List<MyAssignmentDto> getMyAssignments() {

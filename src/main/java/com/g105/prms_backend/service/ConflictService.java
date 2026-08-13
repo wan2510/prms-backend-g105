@@ -26,6 +26,7 @@ import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
 import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
 import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.Conflict;
@@ -238,6 +239,36 @@ public class ConflictService {
                 HttpStatus.BAD_REQUEST);
         }
         return effortCalc.timelineOf(staff, f, t);
+    }
+
+    /**
+     * ALLOCATION EFFORT theo NGÀY của nhân sự bị ảnh hưởng — dữ liệu cho màn xử lý
+     * xung đột dạng LỊCH (T2–T6, xanh/đỏ). Cùng luật quyền đọc với {@link #timeline}.
+     */
+    public StaffAllocationCalendarDto allocationCalendar(Long caseId, LocalDate from, LocalDate to) {
+        Conflict c = readableCase(caseId);
+        LocalDate f = from != null ? from : defaultWindowFrom(c);
+        // Lịch conflict mặc định chỉ hiển thị 30 NGÀY (trước đây 6 tháng, quá rộng).
+        // HR/RM vẫn đổi khoảng xem bằng bộ chọn ngày trên màn hình nếu cần xa hơn.
+        LocalDate t = to != null ? to : f.plusDays(30);
+        if (t.isBefore(f)) {
+            throw new AppException("Khoảng thời gian không hợp lệ: ngày kết thúc trước ngày bắt đầu",
+                HttpStatus.BAD_REQUEST);
+        }
+        return effortCalc.allocationCalendar(c.getStaff(), f, t);
+    }
+
+    /** Lịch phân bổ của một nhân sự bất kỳ (không gắn vụ việc) — dùng chung component lịch. */
+    public StaffAllocationCalendarDto staffAllocationCalendar(Integer staffId, LocalDate from, LocalDate to) {
+        Staff staff = staffRepo.findById(staffId)
+            .orElseThrow(() -> new AppException("Không tìm thấy nhân sự", HttpStatus.NOT_FOUND));
+        LocalDate f = from != null ? from : LocalDate.now().minusMonths(1).withDayOfMonth(1);
+        LocalDate t = to != null ? to : f.plusMonths(6);
+        if (t.isBefore(f)) {
+            throw new AppException("Khoảng thời gian không hợp lệ: ngày kết thúc trước ngày bắt đầu",
+                HttpStatus.BAD_REQUEST);
+        }
+        return effortCalc.allocationCalendar(staff, f, t);
     }
 
     /**
@@ -528,6 +559,34 @@ public class ConflictService {
                     .build();
 
                 conflictRepo.save(newCase);
+            }
+        }
+    }
+
+    /**
+     * B.43/B.44 — TÁI ĐÁNH GIÁ over-allocation của một nhân sự sau khi phân bổ thay
+     * đổi (nhận thêm / đổi người / huỷ). Nếu vẫn quá tải → tạo case (nếu chưa có).
+     * Nếu KHÔNG còn quá tải → TỰ ĐÓNG các case OVER_ALLOCATION đang mở
+     * (DETECTED/ANALYSING) của nhân sự đó, để conflict cũ không còn "active" sai khi
+     * tải đã về dưới ngưỡng (vd 120% → đổi người → 80%).
+     *
+     * <p>Không ghi audit ở đây để không phụ thuộc phiên đăng nhập (có thể được gọi
+     * từ luồng nền); vẫn cập nhật updated_at để truy vết thời điểm.
+     */
+    @Transactional
+    public void revaluateOverAllocation(Integer staffId) {
+        BigDecimal peak = effortCalc.peakUtilizationFromToday(staffId);
+        if (effortCalc.isOverAllocated(peak)) {
+            checkAndCreateConflictCase(staffId);
+            return;
+        }
+        for (Conflict c : conflictRepo.findAllByOrderByDetectedAtDesc()) {
+            if (c.getStaff() != null && c.getStaff().getStaffId().equals(staffId)
+                    && "OVER_ALLOCATION".equals(c.getConflictType())
+                    && Set.of("DETECTED", "ANALYSING").contains(c.getStatus())) {
+                c.setStatus("CLOSED");
+                c.setUpdatedAt(OffsetDateTime.now());
+                conflictRepo.save(c);
             }
         }
     }

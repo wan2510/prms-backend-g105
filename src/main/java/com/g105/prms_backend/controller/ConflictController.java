@@ -22,9 +22,9 @@ import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
 import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
-import com.g105.prms_backend.model.dto.conflict.RaiseConflictFlagRequest;
 import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
+import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.service.ConflictService;
 
@@ -79,6 +79,29 @@ public class ConflictController {
         return svc.staffTimeline(staffId, from, to);
     }
 
+    /**
+     * ALLOCATION EFFORT theo NGÀY của nhân sự bị ảnh hưởng — dữ liệu cho màn xử lý
+     * xung đột dạng LỊCH (T2–T6 xanh/đỏ). Thay biểu đồ dải tải cũ.
+     */
+    @GetMapping("/{id}/allocation-calendar")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
+    public StaffAllocationCalendarDto allocationCalendar(
+            @PathVariable Long id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return svc.allocationCalendar(id, from, to);
+    }
+
+    /** Lịch phân bổ của một nhân sự bất kỳ — dùng chung component lịch. */
+    @GetMapping("/calendar/staff/{staffId}")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
+    public StaffAllocationCalendarDto staffAllocationCalendar(
+            @PathVariable Integer staffId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return svc.staffAllocationCalendar(staffId, from, to);
+    }
+
     @PostMapping("/{id}/analyse")
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public ResponseEntity<Void> analyse(@PathVariable Long id) {
@@ -126,12 +149,8 @@ public class ConflictController {
         return ResponseEntity.ok().build();
     }
 
-    // ── Staff tự báo cáo (raise flag) conflict của chính mình ──
-    @PostMapping("/raise-flag")
-    @PreAuthorize("hasRole('STAFF')")
-    public ResponseEntity<ConflictCaseDto> raiseFlag(@Valid @RequestBody RaiseConflictFlagRequest req) {
-        return ResponseEntity.ok(svc.raiseFlag(req));
-    }
+    // (Đã bỏ endpoint POST /raise-flag: Staff không còn tự báo cáo xung đột —
+    //  hệ thống tự phát hiện over-allocation qua checkAndCreateConflictCase.)
 
     // ── 4 ENDPOINTS CHO DASHBOARD CỦA RM ĐỂ FIX LỖI 404 / NO RESOURCE FOUND ──
 

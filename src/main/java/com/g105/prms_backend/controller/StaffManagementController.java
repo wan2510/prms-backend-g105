@@ -146,8 +146,9 @@ public class StaffManagementController {
     public ResponseEntity<byte[]> importTemplate() {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"staff-import-template.csv\"")
-                .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                        "attachment; filename=\"staff-import-template.xlsx\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(importExport.importTemplate());
     }
 

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.g105.prms_backend.model.dto.dashboard.StaffDashboardDto;
+import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.dto.staffself.MyAssignmentDto;
 import com.g105.prms_backend.service.StaffSelfService;
@@ -57,6 +58,18 @@ public class StaffSelfController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return svc.getMyEffortTimeline(from, to);
+    }
+
+    /**
+     * ALLOCATION EFFORT theo NGÀY của chính người đăng nhập — cho màn "Công việc của
+     * tôi" hiển thị dạng LỊCH (T2–T6 xanh/đỏ), CHỈ XEM. Mở cho mọi role đã đăng nhập.
+     */
+    @GetMapping("/my-allocation-calendar")
+    @PreAuthorize("isAuthenticated()")
+    public StaffAllocationCalendarDto myAllocationCalendar(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return svc.getMyAllocationCalendar(from, to);
     }
 
     /** SCR-38 — Staff dashboard (số liệu thật) — chỉ Staff. */

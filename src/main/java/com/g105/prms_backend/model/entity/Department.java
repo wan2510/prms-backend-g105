@@ -43,6 +43,20 @@ public class Department {
     @JoinColumn(name = "leader_staff_id")
     private Staff teamLead;
 
+    /**
+     * Vị trí công việc mà phòng ban này phụ trách (bảng `job_position`). Là căn cứ
+     * để hệ thống TỰ ĐỊNH TUYẾN một yêu cầu nguồn lực: PM chỉ chọn Vị trí/Cấp bậc,
+     * hệ thống tìm phòng ban có {@code jobPosition} khớp rồi đưa yêu cầu về đúng
+     * {@link #teamLead} của phòng ban đó — PM không còn chỉ định TL bằng tay.
+     *
+     * <p>Khớp giả định "mỗi thành viên trong một team có cùng vị trí" (team đồng
+     * nhất theo nghề). Nullable để dữ liệu cũ (team chưa gán vị trí) không hỏng;
+     * team chưa gán sẽ không nhận được yêu cầu định tuyến theo vị trí.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "job_position_id")
+    private JobPosition jobPosition;
+
     @Column(name = "description", length = 500)
     private String description;
 

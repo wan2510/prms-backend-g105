@@ -15,9 +15,10 @@ import com.g105.prms_backend.model.dto.allocationrequest.AllocationRequestDto;
 import com.g105.prms_backend.model.dto.allocationrequest.CandidateWorkloadDto;
 import com.g105.prms_backend.model.dto.allocationrequest.ConfirmAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.CreateAllocationRequestReq;
+import com.g105.prms_backend.model.dto.allocationrequest.MatchingTeamDto;
 import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
-import com.g105.prms_backend.model.dto.allocationrequest.TeamLeadOptionDto;
+import com.g105.prms_backend.model.dto.allocationrequest.RmAllocationGroupDto;
 import com.g105.prms_backend.model.dto.allocationrequest.UpdateAllocationRequestReq;
 import com.g105.prms_backend.service.AllocationRequestService;
 
@@ -41,13 +42,6 @@ public class AllocationRequestController {
     @PreAuthorize("hasRole('PROJECT_MANAGER')")
     public List<AllocationRequestDto> listMine() {
         return svc.listMine();
-    }
-
-    /** Danh sách TL để PM chọn "TL phụ trách" trong form tạo yêu cầu. */
-    @GetMapping("/api/pm/allocation-requests/team-leads")
-    @PreAuthorize("hasRole('PROJECT_MANAGER')")
-    public List<TeamLeadOptionDto> teamLeadOptions() {
-        return svc.teamLeadOptions();
     }
 
     /** PM sửa lại yêu cầu của mình khi RM/TL chưa xử lý xong (PENDING/SUBMITTED). */
@@ -101,6 +95,20 @@ public class AllocationRequestController {
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public List<CandidateWorkloadDto> candidatesForRm(@PathVariable Long id) {
         return svc.candidatesForRm(id);
+    }
+
+    /** RM xem cả NHÓM yêu cầu: giỏ thẻ ứng viên + đếm số lượng tuyển theo vị trí. */
+    @GetMapping("/api/rm/allocation-requests/{id}/group")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public RmAllocationGroupDto rmGroup(@PathVariable Long id) {
+        return svc.rmGroupView(id);
+    }
+
+    /** RM xem phòng ban phù hợp Vị trí + tải nhân sự trong đó (đánh giá trước khi duyệt). */
+    @GetMapping("/api/rm/allocation-requests/{id}/matching-team")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public MatchingTeamDto rmMatchingTeam(@PathVariable Long id) {
+        return svc.rmMatchingTeam(id);
     }
 
     /** RM NHẬN ứng viên TL gửi (REVIEWED → ALLOCATED). Tự sinh CONFLICTED nếu vượt trần. */

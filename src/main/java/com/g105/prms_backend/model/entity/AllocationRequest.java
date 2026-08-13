@@ -157,6 +157,21 @@ public class AllocationRequest {
     @Column(name = "conflict_id")
     private Long conflictId;
 
+    /**
+     * Khoá GOM NHÓM các yêu cầu con sinh ra từ CÙNG MỘT lần PM tạo (một yêu cầu
+     * nhiều vị trí × nhiều người được tách thành nhiều bản ghi 1-người). Tất cả bản
+     * ghi con chia sẻ groupId = id của bản ghi con đầu tiên. Nhờ đó RM xem được cả
+     * "giỏ" ứng viên của một yêu cầu và hệ thống ĐẾM số lượng tuyển theo trạng thái
+     * (requested/approved/proposed/rejected/remaining) trong từng nhóm+vị trí.
+     * Nullable cho dữ liệu cũ; ddl-auto tự thêm cột.
+     */
+    @Column(name = "group_id")
+    private Long groupId;
+
+    /** Số thứ tự VỊ TRÍ trong nhóm (mỗi "dòng nhu cầu" của PM là một vị trí). */
+    @Column(name = "position_no")
+    private Integer positionNo;
+
     /** Xoá mềm: yêu cầu bị ẩn khỏi mọi danh sách nhưng vẫn giữ để truy vết. */
     @Column(name = "is_deleted", nullable = false)
     private boolean deleted;

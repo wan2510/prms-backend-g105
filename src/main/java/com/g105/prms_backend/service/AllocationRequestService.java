@@ -17,12 +17,14 @@ import com.g105.prms_backend.model.dto.allocationrequest.AllocationRequestDto;
 import com.g105.prms_backend.model.dto.allocationrequest.CandidateWorkloadDto;
 import com.g105.prms_backend.model.dto.allocationrequest.ConfirmAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.CreateAllocationRequestReq;
+import com.g105.prms_backend.model.dto.allocationrequest.MatchingTeamDto;
 import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
-import com.g105.prms_backend.model.dto.allocationrequest.TeamLeadOptionDto;
+import com.g105.prms_backend.model.dto.allocationrequest.RmAllocationGroupDto;
 import com.g105.prms_backend.model.dto.allocationrequest.UpdateAllocationRequestReq;
 import com.g105.prms_backend.model.entity.AllocationRequest;
 import com.g105.prms_backend.model.entity.Allocation;
+import com.g105.prms_backend.model.entity.Department;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.Project;
@@ -37,6 +39,7 @@ import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.SkillsetRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.TaskRepository;
+import com.g105.prms_backend.repository.TeamRepository;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -81,6 +84,8 @@ public class AllocationRequestService {
     private final JobPositionRepository jobPositionRepo;
     private final JobLevelRepository jobLevelRepo;
     private final SkillsetRepository skillsetRepo;
+    /** Định tuyến yêu cầu theo Vị trí → phòng ban phụ trách → Team Lead của phòng ban. */
+    private final TeamRepository teamRepo;
     private final CurrentUserService currentUser;
     private final ConflictService conflictService;
     private final AuditService auditService;
@@ -123,7 +128,6 @@ public class AllocationRequestService {
         validateWindow(req.getStartDate(), req.getEndDate(), project, task);
 
         Set<SkillSet> defaultSkills = resolveSkills(req.getSkillIds());
-        Staff defaultTl = resolveTeamLead(req.getAssignedTlStaffId());
 
         // Chuẩn hoá về danh sách "dòng nhu cầu". API cũ (1 vị trí) vẫn chạy nguyên vẹn:
         // nếu FE không gửi `lines` thì dựng 1 dòng từ các trường cấp cao.
@@ -156,17 +160,24 @@ public class AllocationRequestService {
         }
 
         // 1 dòng cần N người => tách thành N AllocationRequest (mỗi cái 1 người) để
-        // TL gán từng người và PM duyệt từng request. Không cần lưu List/đổi schema.
-        AllocationRequest first = null;
+        // TL gán từng người và RM duyệt từng người. Tất cả bản ghi con của lần tạo
+        // này chia sẻ một groupId (= id bản ghi con đầu tiên) và mỗi "dòng nhu cầu"
+        // mang một positionNo — để RM xem cả "giỏ" ứng viên và đếm số lượng tuyển.
+        List<AllocationRequest> createdAll = new ArrayList<>();
+        int positionNo = 0;
         for (CreateAllocationRequestReq.PositionLine line : lines) {
+            positionNo++;
             JobPosition jobPosition = line.getJobPositionId() != null
                     ? jobPositionRepo.findById(line.getJobPositionId()).orElse(null) : null;
             JobLevel jobLevel = line.getJobLevelId() != null
                     ? jobLevelRepo.findById(line.getJobLevelId()).orElse(null) : null;
             Set<SkillSet> skillPool = (line.getSkillIds() != null && !line.getSkillIds().isEmpty())
                     ? resolveSkills(line.getSkillIds()) : defaultSkills;
-            Staff tl = line.getAssignedTlStaffId() != null
-                    ? resolveTeamLead(line.getAssignedTlStaffId()) : defaultTl;
+            // TỰ ĐỊNH TUYẾN: PM không còn chọn TL. Hệ thống tìm phòng ban phụ trách
+            // đúng Vị trí của dòng nhu cầu rồi đưa yêu cầu về TL của phòng ban đó.
+            // Nếu chưa có phòng ban khớp (hoặc nhiều phòng ban), để null — findForTl
+            // vẫn hiển thị đúng cho các TL có phòng ban khớp vị trí.
+            Staff tl = routeTeamLead(jobPosition);
 
             // %effort KHÔNG do người dùng nhập: quy đổi từ số giờ kế hoạch của dòng
             // (hoặc giờ chung của yêu cầu) theo đúng công thức dùng cho task.
@@ -181,11 +192,12 @@ public class AllocationRequestService {
                         .project(project)
                         .requestedByPm(currentUser.getStaff())
                         .task(task)
-                        .reviewedByTl(tl) // TL phụ trách: chỉ TL này thấy & chọn người
+                        .reviewedByTl(tl) // TL được định tuyến theo vị trí (null nếu chưa/nhiều phòng ban khớp)
                         .jobPosition(jobPosition)
                         .jobLevel(jobLevel)
                         .requiredSkills(new HashSet<>(skillPool))
                         .quantity(1)
+                        .positionNo(positionNo)
                         .effortPercent(effort)
                         .startDate(req.getStartDate())
                         .endDate(req.getEndDate())
@@ -195,27 +207,19 @@ public class AllocationRequestService {
                         .build();
                 AllocationRequest saved = reqRepo.save(ar);
                 auditEntity(saved, "CREATE", null, statusJson("PENDING"));
-                if (first == null) {
-                    first = saved;
-                }
+                createdAll.add(saved);
             }
         }
-        if (first == null) {
+        if (createdAll.isEmpty()) {
             throw new AppException("Yêu cầu phải có ít nhất 1 vị trí nhân sự", HttpStatus.BAD_REQUEST);
         }
-        return toDto(first);
-    }
-
-    /** Danh sách TL để PM chọn "TL phụ trách" khi tạo yêu cầu (SCR-49). */
-    public List<TeamLeadOptionDto> teamLeadOptions() {
-        return staffRepo.findAllTeamLeads().stream()
-                .map(tl -> TeamLeadOptionDto.builder()
-                        .staffId(tl.getStaffId())
-                        .fullName(tl.getFullName())
-                        .jobPositionName(tl.getJobPosition() != null ? tl.getJobPosition().getName() : null)
-                        .staffCount(staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).size())
-                        .build())
-                .collect(Collectors.toList());
+        // groupId = id của bản ghi con đầu tiên (duy nhất, không cần cột đếm riêng).
+        Long groupId = createdAll.get(0).getId();
+        for (AllocationRequest ar : createdAll) {
+            ar.setGroupId(groupId);
+        }
+        reqRepo.saveAll(createdAll);
+        return toDto(createdAll.get(0));
     }
 
     public List<AllocationRequestDto> listMine() {
@@ -257,9 +261,11 @@ public class AllocationRequestService {
         validateWindow(req.getStartDate(), req.getEndDate(), ar.getProject(), task);
 
         ar.setTask(task);
-        ar.setReviewedByTl(resolveTeamLead(req.getAssignedTlStaffId()));
-        ar.setJobPosition(req.getJobPositionId() != null
-                ? jobPositionRepo.findById(req.getJobPositionId()).orElse(null) : null);
+        JobPosition newJobPosition = req.getJobPositionId() != null
+                ? jobPositionRepo.findById(req.getJobPositionId()).orElse(null) : null;
+        ar.setJobPosition(newJobPosition);
+        // Định tuyến lại TL theo VỊ TRÍ mới (PM không còn chỉ định TL bằng tay).
+        ar.setReviewedByTl(routeTeamLead(newJobPosition));
         ar.setJobLevel(req.getJobLevelId() != null
                 ? jobLevelRepo.findById(req.getJobLevelId()).orElse(null) : null);
         ar.setRequiredSkills(new HashSet<>(resolveSkills(req.getSkillIds())));
@@ -582,7 +588,8 @@ public class AllocationRequestService {
         // GBR-01: sau khi sinh allocation, tự kiểm tra over-allocation của ứng viên.
         // em.flush() để truy vấn tính tải thấy dòng vừa INSERT.
         em.flush();
-        conflictService.checkAndCreateConflictCase(candidate.getStaffId());
+        // B.43/B.44: tái đánh giá — tạo conflict nếu vượt trần, tự đóng nếu đã hết.
+        conflictService.revaluateOverAllocation(candidate.getStaffId());
 
         // Đồng bộ người phụ trách sang Azure DevOps theo EMAIL, nếu yêu cầu này
         // gắn 1 task đã có work item liên kết. Cố ý KHÔNG chặn việc nhận ứng
@@ -703,6 +710,141 @@ public class AllocationRequestService {
     }
 
     /**
+     * Màn RM xử lý một NHÓM yêu cầu (giỏ thẻ ứng viên + đếm số lượng tuyển). Nhận id
+     * của một yêu cầu con bất kỳ trong nhóm rồi dựng lại cả nhóm theo groupId.
+     */
+    public RmAllocationGroupDto rmGroupView(Long id) {
+        AllocationRequest anchor = getActive(id);
+        List<AllocationRequest> group = anchor.getGroupId() != null
+                ? reqRepo.findByGroupIdAndDeletedFalseOrderByIdAsc(anchor.getGroupId())
+                : new ArrayList<>(List.of(anchor));
+
+        // Gom theo Vị trí + Cấp bậc để đếm số lượng tuyển (requested/approved/...).
+        java.util.LinkedHashMap<String, RmAllocationGroupDto.PositionBucket> buckets = new java.util.LinkedHashMap<>();
+        for (AllocationRequest r : group) {
+            Integer posId = r.getJobPosition() != null ? r.getJobPosition().getJobPositionId() : null;
+            Integer lvlId = r.getJobLevel() != null ? r.getJobLevel().getJobLevelId() : null;
+            String key = posId + "|" + lvlId;
+            RmAllocationGroupDto.PositionBucket b = buckets.get(key);
+            if (b == null) {
+                b = RmAllocationGroupDto.PositionBucket.builder()
+                        .jobPositionId(posId)
+                        .jobPositionName(r.getJobPosition() != null ? r.getJobPosition().getName() : null)
+                        .jobLevelId(lvlId)
+                        .jobLevelName(r.getJobLevel() != null ? r.getJobLevel().getName() : null)
+                        .requested(0).approved(0).inReview(0).rejected(0).remaining(0)
+                        .build();
+                buckets.put(key, b);
+            }
+            b.setRequested(b.getRequested() + 1);
+            String st = up(r.getStatus());
+            if (st.equals("ALLOCATED")) {
+                b.setApproved(b.getApproved() + 1);
+            } else if (st.equals("REVIEWED")) {
+                b.setInReview(b.getInReview() + 1);
+            } else if (st.equals("CANCELLED")) {
+                b.setRejected(b.getRejected() + 1);
+            }
+        }
+        for (RmAllocationGroupDto.PositionBucket b : buckets.values()) {
+            b.setRemaining(Math.max(0, b.getRequested() - b.getApproved() - b.getRejected()));
+        }
+
+        // Giỏ thẻ ứng viên: các yêu cầu con đang REVIEWED (đã có người, chờ RM quyết định).
+        List<RmAllocationGroupDto.Candidate> cards = new ArrayList<>();
+        for (AllocationRequest r : group) {
+            if (!up(r.getStatus()).equals("REVIEWED") || r.getRequestedStaff() == null) {
+                continue;
+            }
+            Staff s = r.getRequestedStaff();
+            CandidateWorkloadDto w = workloadOf(s, r);
+            cards.add(RmAllocationGroupDto.Candidate.builder()
+                    .requestId(r.getId())
+                    .staffId(s.getStaffId())
+                    .fullName(s.getFullName())
+                    .employeeCode(s.getEmployeeCode())
+                    .teamName(s.getTeam() != null ? s.getTeam().getTeamName() : null)
+                    .sentByTlName(r.getReviewedByTl() != null ? r.getReviewedByTl().getFullName() : null)
+                    .jobPositionName(r.getJobPosition() != null ? r.getJobPosition().getName() : null)
+                    .jobLevelName(r.getJobLevel() != null ? r.getJobLevel().getName() : null)
+                    .projectName(r.getProject() != null ? r.getProject().getProjectName() : null)
+                    .taskTitle(r.getTask() != null ? r.getTask().getTitle() : null)
+                    .startDate(r.getStartDate())
+                    .endDate(r.getEndDate())
+                    .usedPercent(w.getUsedPercent())
+                    .projectedPercent(w.getProjectedPercent())
+                    .available(w.isAvailable())
+                    .hardBlocked(w.isHardBlocked())
+                    .blockReason(w.getBlockReason())
+                    .status(r.getStatus())
+                    .build());
+        }
+
+        return RmAllocationGroupDto.builder()
+                .groupId(anchor.getGroupId())
+                .projectId(anchor.getProject() != null ? anchor.getProject().getProjectId() : null)
+                .projectName(anchor.getProject() != null ? anchor.getProject().getProjectName() : null)
+                .requestedByName(anchor.getRequestedByPm() != null ? anchor.getRequestedByPm().getFullName() : null)
+                .createdAt(anchor.getCreatedAt())
+                .anchor(toDto(anchor))
+                .positions(new ArrayList<>(buckets.values()))
+                .candidates(cards)
+                .build();
+    }
+
+    /**
+     * A.6/B.39 — Phòng ban phù hợp với Vị trí của yêu cầu + tải hiện tại của nhân
+     * sự trong đó (trong khoảng thời gian yêu cầu). RM xem để biết có nên duyệt/từ
+     * chối: team có tồn tại không, còn ai rảnh không.
+     */
+    public MatchingTeamDto rmMatchingTeam(Long id) {
+        AllocationRequest ar = getActive(id);
+        JobPosition jp = ar.getJobPosition();
+        List<MatchingTeamDto.Team> teams = new ArrayList<>();
+        if (jp != null) {
+            for (Department d : teamRepo.findByJobPosition_JobPositionIdAndDeletedFalse(jp.getJobPositionId())) {
+                Staff lead = d.getTeamLead();
+                List<Staff> members = lead != null
+                        ? staffRepo.findStaffCandidatesByTeamLead(lead.getStaffId())
+                        : new ArrayList<>();
+                List<MatchingTeamDto.Member> ms = new ArrayList<>();
+                int avail = 0;
+                for (Staff s : members) {
+                    EffortCalculationService.CapacityCheck cap = effortCalc.checkCapacity(
+                            s.getStaffId(), ar.getStartDate(), ar.getEndDate(), ar.getEffortPercent());
+                    boolean ok = !cap.overCapacity();
+                    if (ok) {
+                        avail++;
+                    }
+                    ms.add(MatchingTeamDto.Member.builder()
+                            .staffId(s.getStaffId())
+                            .fullName(s.getFullName())
+                            .employeeCode(s.getEmployeeCode())
+                            .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
+                            .usedPercent(display(cap.peakPercent()))
+                            .available(ok)
+                            .build());
+                }
+                teams.add(MatchingTeamDto.Team.builder()
+                        .teamId(d.getTeamId())
+                        .teamName(d.getTeamName())
+                        .teamLeadName(lead != null ? lead.getFullName() : null)
+                        .memberCount(members.size())
+                        .availableCount(avail)
+                        .members(ms)
+                        .build());
+            }
+        }
+        return MatchingTeamDto.builder()
+                .jobPositionId(jp != null ? jp.getJobPositionId() : null)
+                .jobPositionName(jp != null ? jp.getName() : null)
+                .jobLevelId(ar.getJobLevel() != null ? ar.getJobLevel().getJobLevelId() : null)
+                .jobLevelName(ar.getJobLevel() != null ? ar.getJobLevel().getName() : null)
+                .teams(teams)
+                .build();
+    }
+
+    /**
      * RM TỪ CHỐI ứng viên TL gửi, kèm lý do bắt buộc (REVIEWED → SUBMITTED): trả
      * yêu cầu về hàng đợi của TL để chọn người khác. TL cần biết chính xác vì
      * sao bị từ chối để không lặp lại lựa chọn sai.
@@ -727,7 +869,11 @@ public class AllocationRequestService {
         ar.setRequestedStaff(null); // trả về hàng đợi, TL chọn lại
         ar.setStatus("SUBMITTED");
         AllocationRequest saved = reqRepo.save(ar);
-        auditEntity(saved, "RM_DECLINE_CANDIDATE", statusJson("REVIEWED"), statusJson("SUBMITTED"));
+        // QĐ-3: lưu LỊCH SỬ từ chối vào audit_log (ai/khi nào có sẵn ở audit) — thêm
+        // tên ứng viên bị từ chối + lý do vào new_json để TL truy được đầy đủ.
+        String detailJson = "{\"status\":\"SUBMITTED\",\"rejectedCandidate\":\""
+                + jsonEscape(rejected) + "\",\"reason\":\"" + jsonEscape(reason) + "\"}";
+        auditEntity(saved, "RM_DECLINE_CANDIDATE", statusJson("REVIEWED"), detailJson);
         return toDto(saved);
     }
 
@@ -747,27 +893,45 @@ public class AllocationRequestService {
     }
 
     /**
-     * "TL phụ trách" mà PM chỉ định. null = không chỉ định (mọi TL đều thấy).
-     * Id phải thuộc danh sách tài khoản role TEAM_LEAD, tránh gán nhầm nhân sự khác.
+     * TỰ ĐỊNH TUYẾN Team Lead theo Vị trí công việc của yêu cầu (thay cơ chế PM chỉ
+     * định TL). Tìm phòng ban có {@code jobPosition} khớp; nếu ĐÚNG MỘT phòng ban có
+     * teamLead thì trả về TL đó (để hiển thị "TL được định tuyến" ngay và lọc hộp
+     * thư TL đúng người). Nếu chưa có phòng ban khớp, hoặc nhiều phòng ban cùng phụ
+     * trách vị trí này, trả về null — findForTl vẫn đưa yêu cầu tới đúng các TL có
+     * phòng ban khớp vị trí.
      */
-    private Staff resolveTeamLead(Integer staffId) {
-        if (staffId == null) {
+    private Staff routeTeamLead(JobPosition jobPosition) {
+        if (jobPosition == null) {
             return null;
         }
-        return staffRepo.findAllTeamLeads().stream()
-                .filter(s -> staffId.equals(s.getStaffId()))
-                .findFirst()
-                .orElseThrow(() -> new AppException(
-                        "TL phụ trách không hợp lệ (nhân sự này không có tài khoản Team Lead)",
-                        HttpStatus.BAD_REQUEST));
+        List<Staff> leads = teamRepo
+                .findByJobPosition_JobPositionIdAndDeletedFalse(jobPosition.getJobPositionId())
+                .stream()
+                .map(Department::getTeamLead)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        return leads.size() == 1 ? leads.get(0) : null;
     }
 
-    /** TL đang đăng nhập có quyền xử lý yêu cầu này không (null = chưa chỉ định → ai cũng được). */
+    /**
+     * TL đang đăng nhập có quyền xử lý yêu cầu này không. Sau khi bỏ cơ chế PM chỉ
+     * định TL, quyền được suy theo VỊ TRÍ: TL hợp lệ nếu (a) đã là người xử lý yêu
+     * cầu (reviewedByTl = chính mình), HOẶC (b) phụ trách một phòng ban có vị trí
+     * trùng với vị trí yêu cầu. Yêu cầu chưa có vị trí (dữ liệu cũ) chỉ cho TL đã
+     * gắn ở reviewedByTl xử lý.
+     */
     private void requireAssignedTl(AllocationRequest ar, Staff tl) {
         if (ar.getReviewedByTl() != null
-                && !ar.getReviewedByTl().getStaffId().equals(tl.getStaffId())) {
+                && ar.getReviewedByTl().getStaffId().equals(tl.getStaffId())) {
+            return;
+        }
+        boolean routedToMe = ar.getJobPosition() != null
+                && teamRepo.existsByTeamLead_StaffIdAndJobPosition_JobPositionIdAndDeletedFalse(
+                        tl.getStaffId(), ar.getJobPosition().getJobPositionId());
+        if (!routedToMe) {
             throw new AppException(
-                    "Yêu cầu này do TL " + ar.getReviewedByTl().getFullName() + " phụ trách, bạn không xử lý được.",
+                    "Yêu cầu này không được định tuyến tới team bạn phụ trách (theo Vị trí công việc).",
                     HttpStatus.FORBIDDEN);
         }
     }
@@ -984,6 +1148,14 @@ public class AllocationRequestService {
         return "{\"candidate\":\"" + fullName.trim().replace("\"", "'") + "\"}";
     }
 
+    /** Escape chuỗi để nhúng an toàn vào JSON audit (backslash + double-quote). */
+    private String jsonEscape(String v) {
+        if (v == null) {
+            return "";
+        }
+        return v.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
     /** null/blank → null; ngược lại bọc thành JSON object hợp lệ với ISJSON(). */
     private String statusJson(String status) {
         if (status == null || status.isBlank()) {
@@ -1034,7 +1206,6 @@ public class AllocationRequestService {
                 .projectEndDate(a.getProject() != null ? a.getProject().getEndDate() : null)
                 .taskStartDate(a.getTask() != null ? a.getTask().getStartDate() : null)
                 .taskDueDate(a.getTask() != null ? a.getTask().getDueDate() : null)
-                .assignedTlStaffId(a.getReviewedByTl() != null ? a.getReviewedByTl().getStaffId() : null)
                 .requestedByName(a.getRequestedByPm() != null ? a.getRequestedByPm().getFullName() : null)
                 .requestedStaffId(a.getRequestedStaff() != null ? a.getRequestedStaff().getStaffId() : null)
                 .requestedStaffName(a.getRequestedStaff() != null ? a.getRequestedStaff().getFullName() : null)
@@ -1057,6 +1228,8 @@ public class AllocationRequestService {
                 .requestNote(a.getRequestNote())
                 .reviewNote(a.getReviewNote())
                 .conflictId(a.getConflictId())
+                .groupId(a.getGroupId())
+                .positionNo(a.getPositionNo())
                 .createdAt(a.getCreatedAt())
                 .build();
     }

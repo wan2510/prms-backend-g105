@@ -124,14 +124,18 @@ public class StaffImportExportService {
 
     // ─────────────────────────── UC-14: IMPORT ───────────────────────────
 
-    /** Template file HR downloads */
+    /**
+     * File mẫu HR tải về để nhập nhân sự. Trả về .xlsx THẬT (Apache POI) — mỗi ô
+     * chứa ĐÚNG MỘT giá trị, mở trực tiếp bằng Excel không bị dồn cột như CSV cũ.
+     * (Trước đây gọi toCsv nhưng UI đặt tên "Tải mẫu Excel" → Excel không tách cột.)
+     */
     public byte[] importTemplate() {
         List<String[]> example = java.util.Collections.singletonList(new String[]{
             "EMP-001", "Nguyen Van A", "a.nguyen@company.com", "a.nguyen", "0900000000",
-            "Team Alpha", "Backend Developer", "Junior", "Java;SQL", "FullTime",
+            "Team Alpha", "Backend Developer", "Junior", "Java", "FullTime",
             LocalDate.now().toString()
         });
-        return SpreadsheetWriter.toCsv(TEMPLATE_COLUMNS, example);
+        return SpreadsheetWriter.toXlsx(TEMPLATE_COLUMNS, example);
     }
 
     @Transactional

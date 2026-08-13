@@ -39,11 +39,9 @@ public class CreateStaffRequest {
     private String fullName;
 
     /**
-     * UC-01 BR-01: required, unique, max 20 characters.
-     * Mã nhân viên là khoá nghiệp vụ để đối chiếu hồ sơ (kể cả khi import Excel),
-     * nên service từ chối nếu đã có nhân viên chưa xoá dùng mã này.
+     * TỰ SINH: để trống thì hệ thống tự sinh theo vai trò + số thứ tự (vd PM-031).
+     * Nếu có gửi (vd luồng import) thì phải duy nhất; service từ chối mã đã dùng.
      */
-    @NotBlank(message = "Mã nhân viên là bắt buộc")
     @Size(max = 20, message = "Mã nhân viên tối đa 20 ký tự")
     private String employeeCode;
 
@@ -52,8 +50,10 @@ public class CreateStaffRequest {
     @Email(message = "Email không hợp lệ")
     private String email;
 
-    /** Tên đăng nhập của tài khoản tạo kèm hồ sơ; phải duy nhất và không sửa được ở form cập nhật. */
-    @NotBlank(message = "Tên đăng nhập là bắt buộc")
+    /**
+     * TỰ SINH: để trống thì hệ thống tự sinh theo họ tên + số thứ tự (vd quanna31).
+     * Không sửa được ở form cập nhật.
+     */
     @Size(max = 100, message = "Tên đăng nhập tối đa 100 ký tự")
     private String username;
 

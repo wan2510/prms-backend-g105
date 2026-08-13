@@ -31,8 +31,7 @@ public class AllocationRequestDto {
     private Integer requestedStaffId;
     private String requestedStaffName;
 
-    /** TL phụ trách yêu cầu (PM chỉ định lúc tạo, hoặc TL đã xử lý). */
-    private Integer assignedTlStaffId;
+    /** TL được hệ thống ĐỊNH TUYẾN theo Vị trí (hoặc TL đã xử lý yêu cầu). */
     private String reviewedByTlName;
 
     /** Id kèm theo tên: PM cần id để đổ ngược vào form Sửa yêu cầu. */
@@ -61,5 +60,9 @@ public class AllocationRequestDto {
     private String requestNote;
     private String reviewNote;
     private Long conflictId;
+    /** Khoá gom nhóm các yêu cầu con của cùng một lần PM tạo (xem entity). */
+    private Long groupId;
+    /** Số thứ tự vị trí trong nhóm. */
+    private Integer positionNo;
     private OffsetDateTime createdAt;
 }
