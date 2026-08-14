@@ -256,7 +256,9 @@ public class StaffManagementService {
                 ? uniqueUsername(req.getFullName(), seq)
                 : req.getUsername();
 
-        String temporaryPassword = PasswordGenerator.generate();
+        // Mật khẩu mặc định cố định (123456) — không còn sinh ngẫu nhiên. HR bàn
+        // giao cho nhân viên đổi lại sau lần đăng nhập đầu.
+        String temporaryPassword = PasswordGenerator.DEFAULT_PASSWORD;
         Account account = Account.builder()
                 .staff(staff)
                 .username(username)

@@ -75,7 +75,7 @@ public class ReportService {
     }
 
     /**
-     * SCR-39/42 Display Condition — data scope theo role (FDS):
+     * Display Condition — data scope theo role (FDS):
      * [TL] team mình, [PM] dự án mình sở hữu (+ report do chính mình gửi),
      * [RM, HR, Director] toàn trung tâm.
      */

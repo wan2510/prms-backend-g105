@@ -36,8 +36,14 @@ public class CreateAllocationRequestReq {
     @NotNull(message = "projectId là bắt buộc")
     private Long projectId;
 
-    /** Tuỳ chọn: cần người cho 1 task cụ thể. */
+    /** Tuỳ chọn: cần người cho 1 task cụ thể (dữ liệu cũ, form mới không gửi). */
     private Long taskId;
+
+    /** Tuỳ chọn: cột mốc (milestone) của dự án mà yêu cầu phục vụ. */
+    private Long milestoneId;
+
+    /** Tuỳ chọn: hạng mục phạm vi (scope item) của dự án mà yêu cầu phục vụ. */
+    private Long scopeId;
 
     // ── Cách gửi cũ (1 vị trí duy nhất) — vẫn dùng được ──
     private Integer jobPositionId;

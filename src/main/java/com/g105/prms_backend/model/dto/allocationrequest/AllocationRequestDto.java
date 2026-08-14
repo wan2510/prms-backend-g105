@@ -27,6 +27,12 @@ public class AllocationRequestDto {
     private LocalDate taskStartDate;
     private LocalDate taskDueDate;
 
+    /** Cột mốc / phạm vi mà yêu cầu phục vụ (id để đổ ngược vào form Sửa). */
+    private Long milestoneId;
+    private String milestoneName;
+    private Long scopeId;
+    private String scopeName;
+
     private String requestedByName;
     private Integer requestedStaffId;
     private String requestedStaffName;

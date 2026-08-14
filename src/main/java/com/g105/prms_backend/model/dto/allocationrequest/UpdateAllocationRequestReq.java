@@ -38,6 +38,12 @@ public class UpdateAllocationRequestReq {
     /** Tuỳ chọn: đổi/gỡ task cụ thể cần người (null = gỡ liên kết task). */
     private Long taskId;
 
+    /** Tuỳ chọn: cột mốc (milestone) của dự án (null = gỡ liên kết). */
+    private Long milestoneId;
+
+    /** Tuỳ chọn: hạng mục phạm vi (scope item) của dự án (null = gỡ liên kết). */
+    private Long scopeId;
+
     private Integer jobPositionId;
     private Integer jobLevelId;
     /** Kỹ năng bắt buộc sau khi sửa; gửi lên là thay thế toàn bộ danh sách cũ

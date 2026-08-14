@@ -1,6 +1,7 @@
 package com.g105.prms_backend.service;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -11,15 +12,23 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.DataValidation;
+import org.apache.poi.ss.usermodel.DataValidationConstraint;
+import org.apache.poi.ss.usermodel.DataValidationHelper;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.util.CellRangeAddressList;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -48,6 +57,7 @@ import com.g105.prms_backend.repository.UserAccountRepository;
 import com.g105.prms_backend.util.HrStatus;
 import com.g105.prms_backend.util.PasswordGenerator;
 import com.g105.prms_backend.util.SpreadsheetWriter;
+import com.g105.prms_backend.util.StaffAccountGenerator;
 
 import lombok.RequiredArgsConstructor;
 
@@ -55,14 +65,48 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class StaffImportExportService {
 
+    // ── Cột file mẫu import (map theo VỊ TRÍ, không theo tên hiển thị) ──────
+    // KHÔNG còn employee_code / username: hệ thống tự sinh sau khi import (giống
+    // luồng thêm tay). Header hiển thị có thể kèm ghi chú; parser chỉ dựa vào chỉ
+    // số cột nên đổi chữ tiêu đề không làm vỡ việc đọc file.
     public static final String[] TEMPLATE_COLUMNS = {
-            "employee_code", "full_name", "email", "username", "phone", "team",
-            "job_position", "job_level", "skills", "contract_type", "start_date"
+            "full_name", "email", "phone", "job_position", "job_level", "team",
+            "skills", "contract_type", "system_role", "start_date"
     };
+
+    // Tiêu đề hiển thị trên dòng 1 của file mẫu (kèm ghi chú định dạng).
+    private static final String[] TEMPLATE_HEADERS = {
+            "full_name", "email", "phone", "job_position", "job_level", "team",
+            "skills (nhiều kỹ năng, cách nhau bằng ;)", "contract_type",
+            "system_role", "start_date (dd/mm/yyyy)"
+    };
+
+    private static final int COL_FULLNAME = 0;
+    private static final int COL_EMAIL = 1;
+    private static final int COL_PHONE = 2;
+    private static final int COL_POSITION = 3;
+    private static final int COL_LEVEL = 4;
+    private static final int COL_TEAM = 5;
+    private static final int COL_SKILLS = 6;
+    private static final int COL_CONTRACT = 7;
+    private static final int COL_ROLE = 8;
+    private static final int COL_START = 9;
 
     private static final Set<String> CONTRACT_TYPES = Set.of(
             "FullTime", "PartTime", "Contractor", "Intern", "Freelance");
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ISO_LOCAL_DATE;
+    private static final List<String> CONTRACT_TYPE_LIST = List.of(
+            "FullTime", "PartTime", "Contractor", "Intern", "Freelance");
+    // Vai trò hệ thống được phép gán khi import (khớp VALID_SYSTEM_ROLES ở FE).
+    private static final List<String> ROLE_LIST = List.of(
+            "STAFF", "TEAM_LEAD", "PROJECT_MANAGER", "RESOURCE_MANAGER", "HR");
+    private static final Set<String> ALLOWED_ROLES = new HashSet<>(ROLE_LIST);
+
+    // Ngày bắt đầu chấp nhận nhiều định dạng, ưu tiên dd/MM/yyyy theo yêu cầu.
+    private static final DateTimeFormatter[] DATE_FORMATS = {
+            DateTimeFormatter.ofPattern("d/M/uuuu"),
+            DateTimeFormatter.ofPattern("d-M-uuuu"),
+            DateTimeFormatter.ISO_LOCAL_DATE, // yyyy-MM-dd (tương thích cũ)
+    };
 
     private final StaffMemberRepository staffRepo;
     private final UserAccountRepository userRepo;
@@ -125,17 +169,166 @@ public class StaffImportExportService {
     // ─────────────────────────── UC-14: IMPORT ───────────────────────────
 
     /**
-     * File mẫu HR tải về để nhập nhân sự. Trả về .xlsx THẬT (Apache POI) — mỗi ô
-     * chứa ĐÚNG MỘT giá trị, mở trực tiếp bằng Excel không bị dồn cột như CSV cũ.
-     * (Trước đây gọi toCsv nhưng UI đặt tên "Tải mẫu Excel" → Excel không tách cột.)
+     * File mẫu HR tải về để nhập nhân sự (.xlsx THẬT, Apache POI).
+     *
+     * <ul>
+     *   <li>KHÔNG có cột Mã nhân viên / Tên đăng nhập — hệ thống tự sinh.</li>
+     *   <li>Các cột Vị trí công việc, Cấp bậc, Team, Kỹ năng, Loại hợp đồng, Vai
+     *       trò đều có DROPDOWN lấy từ dữ liệu Admin cấu hình (sheet ẩn
+     *       "Danh_muc"): Admin thêm giá trị mới thì file mẫu tải về sau đó tự có.</li>
+     *   <li>Kỹ năng chọn nhiều trong một ô, cách nhau bằng dấu ";".</li>
+     *   <li>Ngày bắt đầu định dạng dd/mm/yyyy.</li>
+     *   <li>Sheet "Huong_dan" ghi rõ quy tắc + cách đặt tên file khi tải lên.</li>
+     * </ul>
      */
     public byte[] importTemplate() {
-        List<String[]> example = java.util.Collections.singletonList(new String[]{
-            "EMP-001", "Nguyen Van A", "a.nguyen@company.com", "a.nguyen", "0900000000",
-            "Team Alpha", "Backend Developer", "Junior", "Java", "FullTime",
-            LocalDate.now().toString()
-        });
-        return SpreadsheetWriter.toXlsx(TEMPLATE_COLUMNS, example);
+        List<String> positions = jobPositionRepo.findByActiveTrueOrderByName().stream()
+                .map(JobPosition::getName).toList();
+        List<String> levels = jobLevelRepo.findAllByOrderBySortOrderAsc().stream()
+                .filter(JobLevel::isActive).map(JobLevel::getName).toList();
+        List<String> teams = teamRepo.findByDeletedFalseOrderByTeamName().stream()
+                .map(Department::getTeamName).toList();
+        List<String> skills = skillsetRepo.findByActiveTrueOrderByName().stream()
+                .map(SkillSet::getName).toList();
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet data = wb.createSheet("Nhan_Vien");
+
+            // header (in đậm)
+            Font bold = wb.createFont();
+            bold.setBold(true);
+            CellStyle headerStyle = wb.createCellStyle();
+            headerStyle.setFont(bold);
+            Row header = data.createRow(0);
+            for (int i = 0; i < TEMPLATE_HEADERS.length; i++) {
+                Cell cell = header.createCell(i);
+                cell.setCellValue(TEMPLATE_HEADERS[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            // dòng ví dụ (HR xoá trước khi nhập dữ liệu thật)
+            Row ex = data.createRow(1);
+            ex.createCell(COL_FULLNAME).setCellValue("Nguyễn Văn A");
+            ex.createCell(COL_EMAIL).setCellValue("a.nguyen@company.com");
+            ex.createCell(COL_PHONE).setCellValue("0900000000");
+            ex.createCell(COL_POSITION).setCellValue(first(positions, "Backend Developer"));
+            ex.createCell(COL_LEVEL).setCellValue(first(levels, "Junior"));
+            ex.createCell(COL_TEAM).setCellValue(first(teams, "Team Alpha"));
+            ex.createCell(COL_SKILLS).setCellValue(first(skills, "Java") + ";" + second(skills, "SQL"));
+            ex.createCell(COL_CONTRACT).setCellValue("FullTime");
+            ex.createCell(COL_ROLE).setCellValue("STAFF");
+            ex.createCell(COL_START).setCellValue(
+                    LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+
+            for (int i = 0; i < TEMPLATE_HEADERS.length; i++) {
+                data.setColumnWidth(i, 24 * 256);
+            }
+
+            // sheet ẩn chứa danh mục cho dropdown (mỗi cột một loại giá trị)
+            Sheet lists = wb.createSheet("Danh_muc");
+            writeListColumn(lists, 0, "job_position", positions);
+            writeListColumn(lists, 1, "job_level", levels);
+            writeListColumn(lists, 2, "team", teams);
+            writeListColumn(lists, 3, "skills", skills);
+            writeListColumn(lists, 4, "contract_type", CONTRACT_TYPE_LIST);
+            writeListColumn(lists, 5, "system_role", ROLE_LIST);
+
+            // gắn dropdown vào các cột dữ liệu (enforce = chặn giá trị lạ)
+            addDropdown(data, COL_POSITION, 0, positions.size(), true);
+            addDropdown(data, COL_LEVEL, 1, levels.size(), true);
+            addDropdown(data, COL_TEAM, 2, teams.size(), true);
+            // kỹ năng: dropdown gợi ý nhưng KHÔNG chặn (cho phép "Java;SQL" trong 1 ô)
+            addDropdown(data, COL_SKILLS, 3, skills.size(), false);
+            addDropdown(data, COL_CONTRACT, 4, CONTRACT_TYPE_LIST.size(), true);
+            addDropdown(data, COL_ROLE, 5, ROLE_LIST.size(), true);
+
+            // ẩn sheet danh mục để HR không sửa nhầm (dropdown vẫn hoạt động)
+            wb.setSheetHidden(wb.getSheetIndex(lists), true);
+
+            // sheet hướng dẫn
+            buildGuideSheet(wb);
+
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new AppException("Không tạo được file mẫu, vui lòng thử lại.",
+                    HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    private static String first(List<String> list, String fallback) {
+        return list.isEmpty() ? fallback : list.get(0);
+    }
+
+    private static String second(List<String> list, String fallback) {
+        return list.size() > 1 ? list.get(1) : fallback;
+    }
+
+    private static void writeListColumn(Sheet lists, int colIdx, String header, List<String> values) {
+        Row h = lists.getRow(0);
+        if (h == null) {
+            h = lists.createRow(0);
+        }
+        h.createCell(colIdx).setCellValue(header);
+        for (int i = 0; i < values.size(); i++) {
+            Row r = lists.getRow(i + 1);
+            if (r == null) {
+                r = lists.createRow(i + 1);
+            }
+            r.createCell(colIdx).setCellValue(values.get(i));
+        }
+    }
+
+    /**
+     * Gắn dropdown (data validation dạng list) vào một cột dữ liệu, tham chiếu tới
+     * dải giá trị ở sheet "Danh_muc". enforce=true thì Excel chặn giá trị ngoài
+     * danh sách; false thì chỉ gợi ý (dùng cho kỹ năng nhập nhiều).
+     */
+    private static void addDropdown(Sheet dataSheet, int dataCol, int listCol, int count, boolean enforce) {
+        if (count <= 0) {
+            return; // không có giá trị nào -> bỏ dropdown để tránh dải rỗng
+        }
+        char letter = (char) ('A' + listCol);
+        String ref = "Danh_muc!$" + letter + "$2:$" + letter + "$" + (count + 1);
+        DataValidationHelper helper = dataSheet.getDataValidationHelper();
+        DataValidationConstraint constraint = helper.createFormulaListConstraint(ref);
+        // áp cho dòng 2..501 (đủ cho một đợt import lớn)
+        CellRangeAddressList addr = new CellRangeAddressList(1, 500, dataCol, dataCol);
+        DataValidation dv = helper.createValidation(constraint, addr);
+        dv.setSuppressDropDownArrow(true); // XSSF: true để HIỆN mũi tên dropdown
+        dv.setShowErrorBox(enforce);
+        if (enforce) {
+            dv.setErrorStyle(DataValidation.ErrorStyle.STOP);
+            dv.createErrorBox("Giá trị không hợp lệ",
+                    "Vui lòng chọn một giá trị có sẵn trong danh sách.");
+        }
+        dataSheet.addValidationData(dv);
+    }
+
+    private static void buildGuideSheet(Workbook wb) {
+        Sheet guide = wb.createSheet("Huong_dan");
+        String[] lines = {
+            "HƯỚNG DẪN NHẬP DANH SÁCH NHÂN VIÊN",
+            "",
+            "1. Nhập dữ liệu ở sheet 'Nhan_Vien', bắt đầu từ dòng 2. Hãy XOÁ dòng ví dụ mẫu trước khi import.",
+            "2. KHÔNG cần nhập Mã nhân viên hay Tên đăng nhập — hệ thống tự sinh sau khi import.",
+            "3. Mật khẩu mặc định của mọi tài khoản mới là 123456 (nhắc nhân viên đổi lại sau lần đăng nhập đầu).",
+            "4. Các cột Vị trí công việc, Cấp bậc, Team, Kỹ năng, Loại hợp đồng, Vai trò: chọn từ danh sách xổ xuống (dropdown).",
+            "   Danh sách này tự cập nhật theo dữ liệu Admin cấu hình — Admin thêm giá trị mới thì tải lại file mẫu sẽ có.",
+            "5. Kỹ năng: chọn NHIỀU kỹ năng trong cùng một ô, cách nhau bằng dấu chấm phẩy ';' (ví dụ: Java;SQL;React).",
+            "6. Ngày bắt đầu: định dạng dd/mm/yyyy (ví dụ 31/07/2026) và không được sau ngày hôm nay.",
+            "7. Email phải duy nhất. Nếu email đã tồn tại, hệ thống sẽ CẬP NHẬT nhân viên đó thay vì tạo mới.",
+            "8. Vai trò hợp lệ: " + String.join(" / ", ROLE_LIST) + ".",
+            "9. Loại hợp đồng hợp lệ: " + String.join(" / ", CONTRACT_TYPE_LIST) + ".",
+            "",
+            "ĐẶT TÊN FILE KHI TẢI LÊN:",
+            "  Tên file KHÔNG quan trọng — có thể giữ nguyên tên lúc tải về (kể cả chữ 'template').",
+            "  Hệ thống chỉ cần đuôi .xlsx (hoặc .csv) và đọc theo NỘI DUNG file, không đọc theo tên file.",
+        };
+        for (int i = 0; i < lines.length; i++) {
+            guide.createRow(i).createCell(0).setCellValue(lines[i]);
+        }
+        guide.setColumnWidth(0, 110 * 256);
     }
 
     @Transactional
@@ -163,18 +356,16 @@ public class StaffImportExportService {
         }
 
         List<StaffImportResultDto.RowError> errors = new ArrayList<>();
-        Set<String> seenCodes = new HashSet<>();
         Set<String> seenEmails = new HashSet<>();
-        Set<String> seenUsernames = new HashSet<>();
         int created = 0;
         int updated = 0;
 
         for (int i = 0; i < rows.size(); i++) {
-            int rowNo = i + 1;
+            int rowNo = i + 2; // dòng thật trong Excel (đã tính dòng tiêu đề)
             String[] c = rows.get(i);
-            String code = get(c, 0);
+            String email = get(c, COL_EMAIL);
             try {
-                RowOutcome outcome = processRow(c, seenCodes, seenEmails, seenUsernames, dryRun);
+                RowOutcome outcome = processRow(c, seenEmails, dryRun);
                 if (outcome == RowOutcome.CREATED) {
                     created++;
                 } else {
@@ -182,7 +373,7 @@ public class StaffImportExportService {
                 }
             } catch (RowException ex) {
                 errors.add(StaffImportResultDto.RowError.builder()
-                        .row(rowNo).employeeCode(code).error(ex.getMessage()).build());
+                        .row(rowNo).employeeCode(email).error(ex.getMessage()).build());
             }
         }
 
@@ -222,53 +413,41 @@ public class StaffImportExportService {
         }
     }
 
-    private RowOutcome processRow(String[] c, Set<String> seenCodes, Set<String> seenEmails,
-                                  Set<String> seenUsernames, boolean dryRun) {
-        String code = get(c, 0);
-        String fullName = get(c, 1);
-        String email = get(c, 2);
-        String username = get(c, 3);
-        String phone = get(c, 4);
-        String teamName = get(c, 5);
-        String positionName = get(c, 6);
-        String levelName = get(c, 7);
-        String skillNames = get(c, 8);
-        String contractType = get(c, 9);
-        String startDateRaw = get(c, 10);
+    private RowOutcome processRow(String[] c, Set<String> seenEmails, boolean dryRun) {
+        String fullName = get(c, COL_FULLNAME);
+        String email = get(c, COL_EMAIL);
+        String phone = get(c, COL_PHONE);
+        String positionName = get(c, COL_POSITION);
+        String levelName = get(c, COL_LEVEL);
+        String teamName = get(c, COL_TEAM);
+        String skillNames = get(c, COL_SKILLS);
+        String contractType = get(c, COL_CONTRACT);
+        String roleName = get(c, COL_ROLE);
+        String startDateRaw = get(c, COL_START);
 
         // Required fields (UC-01 request-field rules apply to imported rows too)
-        if (code.isBlank()) {
-            throw new RowException("Employee Code là bắt buộc");
-        }
         if (fullName.isBlank() || fullName.length() > 100) {
-            throw new RowException("Full Name là bắt buộc, tối đa 100 ký tự");
+            throw new RowException("Họ tên là bắt buộc, tối đa 100 ký tự");
         }
         if (email.isBlank() || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
             throw new RowException("Email không hợp lệ");
         }
-        LocalDate startDate;
-        try {
-            startDate = LocalDate.parse(startDateRaw, DATE);
-        } catch (Exception e) {
-            throw new RowException("start_date phải theo định dạng yyyy-MM-dd");
-        }
+        LocalDate startDate = parseFlexibleDate(startDateRaw);
         if (startDate.isAfter(LocalDate.now())) {
-            throw new RowException("Start Date không được sau ngày hôm nay");
+            throw new RowException("Ngày bắt đầu không được sau ngày hôm nay");
         }
         String contract = contractType.isBlank() ? "FullTime" : contractType;
         if (CONTRACT_TYPES.stream().noneMatch(t -> t.equalsIgnoreCase(contract))) {
             throw new RowException("contract_type không hợp lệ (FullTime/PartTime/Contractor/Intern/Freelance)");
         }
-
-        // uniqueness within the file
-        if (!seenCodes.add(code.toLowerCase(Locale.ROOT))) {
-            throw new RowException("Employee Code bị trùng trong file");
+        String roleCode = roleName.isBlank() ? "STAFF" : roleName.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_ROLES.contains(roleCode)) {
+            throw new RowException("Vai trò không hợp lệ (STAFF/TEAM_LEAD/PROJECT_MANAGER/RESOURCE_MANAGER/HR)");
         }
+
+        // uniqueness within the file (email là khoá định danh vì mã/username tự sinh)
         if (!seenEmails.add(email.toLowerCase(Locale.ROOT))) {
             throw new RowException("Email bị trùng trong file");
-        }
-        if (!username.isBlank() && !seenUsernames.add(username.toLowerCase(Locale.ROOT))) {
-            throw new RowException("Username bị trùng trong file");
         }
 
         // dictionary values must exist (by exact, case-insensitive name)
@@ -308,29 +487,26 @@ public class StaffImportExportService {
                     .orElseThrow(() -> new RowException("Team không tồn tại: " + teamName));
         }
 
-        // Existing employee code → update; otherwise create (UC-14 step 4/6)
-        Optional<Staff> existing = staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code);
-
-        // email must not belong to a different staff member's account
-        Optional<Account> emailOwner = userRepo.findByEmailAndDeletedFalse(email);
-        if (emailOwner.isPresent()) {
-            Integer ownerStaffId = emailOwner.get().getStaff() != null
-                ? emailOwner.get().getStaff().getStaffId() : null;
-            // avoid method reference to prevent null-safety unchecked conversion warning
-            Integer targetStaffId = existing.map(s -> s.getStaffId()).orElse(null);
-            if (!Objects.equals(ownerStaffId, targetStaffId)) {
-                throw new RowException("Email đã được sử dụng bởi nhân viên khác");
-            }
-        }
+        // Email là khoá: đã có tài khoản với email này → CẬP NHẬT; chưa có → TẠO MỚI.
+        Optional<Account> existingAccount = userRepo.findByEmailAndDeletedFalse(email);
 
         if (dryRun) {
-            return existing.isPresent() ? RowOutcome.UPDATED : RowOutcome.CREATED;
+            return existingAccount.isPresent() ? RowOutcome.UPDATED : RowOutcome.CREATED;
         }
 
-        if (existing.isPresent()) {
-            Staff s = existing.get();
+        Role role = roleRepo.findByCode(roleCode)
+                .orElseThrow(() -> new RowException("Vai trò " + roleCode + " chưa được cấu hình"));
+
+        if (existingAccount.isPresent()) {
+            Account account = existingAccount.get();
+            Staff s = account.getStaff();
+            if (s == null) {
+                throw new RowException("Email này gắn với tài khoản không có hồ sơ nhân viên");
+            }
             s.setFullName(fullName);
-            s.setPhone(phone.isBlank() ? s.getPhone() : phone);
+            if (!phone.isBlank()) {
+                s.setPhone(phone);
+            }
             s.setContractType(normalizeContract(contract));
             s.setActiveFrom(startDate);
             if (team != null) {
@@ -349,22 +525,17 @@ public class StaffImportExportService {
             s.setUpdatedAt(OffsetDateTime.now());
             staffRepo.save(s);
 
-            Account account = userRepo.findByStaff_StaffIdAndDeletedFalse(s.getStaffId()).orElse(null);
-            if (account != null && !account.getEmail().equalsIgnoreCase(email)) {
-                account.setEmail(email);
-                account.setUpdatedAt(OffsetDateTime.now());
-                userRepo.save(account);
-            }
+            account.setRole(role);
+            account.setUpdatedAt(OffsetDateTime.now());
+            userRepo.save(account);
             return RowOutcome.UPDATED;
         }
 
-        String user = username.isBlank() ? email.substring(0, email.indexOf('@')) : username;
-        if (userRepo.findByUsernameAndDeletedFalse(user).isPresent()) {
-            throw new RowException("Username đã tồn tại: " + user);
-        }
-
+        // ── TẠO MỚI: mã nhân viên + username tự sinh (giống thêm tay) ──
+        // employee_code ở DB là NOT NULL → chèn mã TẠM để lấy staffId (DB tự tăng)
+        // rồi cập nhật sang mã thật theo id + vai trò.
         Staff s = Staff.builder()
-                .employeeCode(code)
+                .employeeCode("TMP-" + UUID.randomUUID().toString().substring(0, 12))
                 .fullName(fullName)
                 .phone(phone.isBlank() ? null : phone)
                 .contractType(normalizeContract(contract))
@@ -377,24 +548,83 @@ public class StaffImportExportService {
                 .build();
         s = staffRepo.save(s);
 
-        Role staffRole = roleRepo.findByCode("STAFF")
-                .orElseThrow(() -> new RowException("Vai trò STAFF chưa được cấu hình"));
+        int seq = s.getStaffId();
+        s.setEmployeeCode(uniqueEmployeeCode(role.getCode(), seq));
+        s = staffRepo.save(s);
+
+        String user = uniqueUsername(fullName, seq);
         userRepo.save(Account.builder()
                 .staff(s)
                 .username(user)
                 .email(email)
-                .passwordHash(passwordEncoder.encode(PasswordGenerator.generate()))
-                .role(staffRole)
+                .passwordHash(passwordEncoder.encode(PasswordGenerator.DEFAULT_PASSWORD))
+                .role(role)
                 .status(HrStatus.ACCOUNT_ACTIVE)
                 .build());
         return RowOutcome.CREATED;
     }
 
+    /** Mã nhân viên tự sinh (ROLE-###), đảm bảo không trùng. */
+    private String uniqueEmployeeCode(String roleCode, int seq) {
+        String base = StaffAccountGenerator.employeeCode(roleCode, seq);
+        String code = base;
+        int n = 0;
+        while (staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code).isPresent()) {
+            code = base + "-" + (++n);
+        }
+        return code;
+    }
+
+    /** Tên đăng nhập tự sinh (vd quanna31), đảm bảo không trùng. */
+    private String uniqueUsername(String fullName, int seq) {
+        String base = StaffAccountGenerator.username(fullName, seq);
+        String username = base;
+        int n = 0;
+        while (userRepo.findByUsernameAndDeletedFalse(username).isPresent()) {
+            username = base + (++n);
+        }
+        return username;
+    }
+
+    private LocalDate parseFlexibleDate(String raw) {
+        String v = raw == null ? "" : raw.trim();
+        if (v.isEmpty()) {
+            throw new RowException("Ngày bắt đầu là bắt buộc (dd/mm/yyyy)");
+        }
+        for (DateTimeFormatter f : DATE_FORMATS) {
+            try {
+                return LocalDate.parse(v, f);
+            } catch (Exception ignored) {
+                // thử định dạng kế tiếp
+            }
+        }
+        throw new RowException("start_date phải theo định dạng dd/mm/yyyy");
+    }
+
+    /**
+     * Quy đổi giá trị hợp đồng trong template (FullTime/PartTime/Contractor/
+     * Intern/Freelance) sang ĐÚNG giá trị mà ràng buộc DB chk_staff_contract chấp
+     * nhận: FULL_TIME | PART_TIME | CONTRACTOR | INTERN | FREELANCE. Lưu sai dạng
+     * (vd "FullTime") sẽ bị CHECK constraint từ chối khi insert.
+     */
     private String normalizeContract(String contract) {
-        return CONTRACT_TYPES.stream()
-                .filter(t -> t.equalsIgnoreCase(contract))
-                .findFirst()
-                .orElse("FullTime");
+        String v = contract == null ? "" : contract.trim().toUpperCase(Locale.ROOT)
+                .replace("-", "").replace("_", "").replace(" ", "");
+        switch (v) {
+            case "FULLTIME":
+                return "FULL_TIME";
+            case "PARTTIME":
+                return "PART_TIME";
+            case "CONTRACTOR":
+                return "CONTRACTOR";
+            case "INTERN":
+            case "INTERNSHIP":
+                return "INTERN";
+            case "FREELANCE":
+                return "FREELANCE";
+            default:
+                return "FULL_TIME";
+        }
     }
 
     // ─────────────────────────── file helpers ───────────────────────────
@@ -405,6 +635,23 @@ public class StaffImportExportService {
 
     private static String get(String[] arr, int idx) {
         return idx < arr.length && arr[idx] != null ? arr[idx].trim() : "";
+    }
+
+    /**
+     * Đọc một ô Excel về chuỗi. Nếu Excel đã tự nhận là NGÀY (ô căn phải, kiểu
+     * date) thì DataFormatter trả về theo định dạng/locale của ô — có thể KHÔNG
+     * phải dd/MM/yyyy nên parse ngày sẽ lỗi. Vì vậy với ô ngày ta quy đổi thẳng
+     * sang "dd/MM/yyyy" để khớp với parseFlexibleDate; các ô còn lại đọc như văn bản.
+     */
+    private static String readCell(Cell cell, DataFormatter fmt) {
+        if (cell == null) {
+            return "";
+        }
+        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+            return cell.getLocalDateTimeCellValue().toLocalDate()
+                    .format(DateTimeFormatter.ofPattern("dd/MM/uuuu"));
+        }
+        return fmt.formatCellValue(cell).trim();
     }
 
     private static List<String[]> parseCsv(byte[] bytes) {
@@ -454,7 +701,7 @@ public class StaffImportExportService {
                 out.add(cells.toArray(new String[0]));
             }
         }
-        // drop the header row (template columns)
+        // drop the header row (first column matches template's first column)
         if (!out.isEmpty() && get(out.get(0), 0).equalsIgnoreCase(TEMPLATE_COLUMNS[0])) {
             out.remove(0);
         }
@@ -470,8 +717,7 @@ public class StaffImportExportService {
                 String[] cells = new String[TEMPLATE_COLUMNS.length];
                 boolean any = false;
                 for (int i = 0; i < TEMPLATE_COLUMNS.length; i++) {
-                    Cell cell = row.getCell(i);
-                    cells[i] = cell != null ? fmt.formatCellValue(cell).trim() : "";
+                    cells[i] = readCell(row.getCell(i), fmt);
                     any = any || !cells[i].isBlank();
                 }
                 if (any) {

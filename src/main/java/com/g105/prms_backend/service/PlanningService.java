@@ -59,6 +59,10 @@ public class PlanningService {
     @Transactional
     public MilestoneDto createMilestone(CreateMilestoneRequest req) {
         Project project = ownedProject(req.getProjectId());
+        // UC-21: tạo mới không được đặt ngày bắt đầu trong quá khứ.
+        if (req.getStartDate() != null && req.getStartDate().isBefore(java.time.LocalDate.now())) {
+            throw new AppException("Không được tạo milestone với ngày trong quá khứ", HttpStatus.BAD_REQUEST);
+        }
         validateMilestoneDates(project, req.getStartDate(), req.getEndDate());
         ProjectMilestone m = ProjectMilestone.builder()
                 .project(project)

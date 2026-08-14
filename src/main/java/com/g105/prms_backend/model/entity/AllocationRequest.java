@@ -73,10 +73,27 @@ public class AllocationRequest {
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 
-    /** Task cụ thể cần người (tuỳ chọn). */
+    /** Task cụ thể cần người (tuỳ chọn, dữ liệu cũ). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "task_id")
     private Task task;
+
+    /**
+     * Cột mốc (milestone) của dự án mà yêu cầu nguồn lực này phục vụ (tuỳ chọn).
+     * Yêu cầu nguồn lực gắn vào DỰ ÁN; milestone/scope chỉ để nêu rõ phần việc
+     * cần người. Nullable; ddl-auto tự thêm cột milestone_id.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "milestone_id")
+    private ProjectMilestone milestone;
+
+    /**
+     * Hạng mục phạm vi (scope item) của dự án mà yêu cầu phục vụ (tuỳ chọn).
+     * Nullable; ddl-auto tự thêm cột scope_id.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "scope_id")
+    private ProjectScope scope;
 
     /** PM đứng tên yêu cầu; là người duy nhất được sửa/huỷ/duyệt bản ghi này. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

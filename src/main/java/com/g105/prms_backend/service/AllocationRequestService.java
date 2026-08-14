@@ -28,6 +28,8 @@ import com.g105.prms_backend.model.entity.Department;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.Project;
+import com.g105.prms_backend.model.entity.ProjectMilestone;
+import com.g105.prms_backend.model.entity.ProjectScope;
 import com.g105.prms_backend.model.entity.SkillSet;
 import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Task;
@@ -35,7 +37,9 @@ import com.g105.prms_backend.repository.AllocationRequestRepository;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
+import com.g105.prms_backend.repository.MilestoneRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
+import com.g105.prms_backend.repository.ProjectScopeRepository;
 import com.g105.prms_backend.repository.SkillsetRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
 import com.g105.prms_backend.repository.TaskRepository;
@@ -79,6 +83,9 @@ public class AllocationRequestService {
     private final AllocationRequestRepository reqRepo;
     private final ProjectRepository projectRepo;
     private final TaskRepository taskRepo;
+    /** Milestone / scope của dự án — để gắn yêu cầu nguồn lực vào phần việc cụ thể. */
+    private final MilestoneRepository milestoneRepo;
+    private final ProjectScopeRepository scopeRepo;
     private final StaffMemberRepository staffRepo;
     private final AssignmentRepository assignmentRepo;
     private final JobPositionRepository jobPositionRepo;
@@ -121,6 +128,10 @@ public class AllocationRequestService {
                 && !task.getProject().getProjectId().equals(project.getProjectId())) {
             throw new AppException("Task được chọn không thuộc dự án này", HttpStatus.BAD_REQUEST);
         }
+
+        // Milestone / scope (tuỳ chọn) — phải thuộc đúng dự án của yêu cầu.
+        ProjectMilestone milestone = resolveMilestone(req.getMilestoneId(), project.getProjectId());
+        ProjectScope scope = resolveScope(req.getScopeId(), project.getProjectId());
 
         // Khoảng thời gian của yêu cầu phải NẰM TRONG timeline đã lên sẵn: cửa sổ của
         // task nếu yêu cầu gắn với task, ngược lại là cửa sổ của dự án. Chặn cứng ở đây
@@ -192,6 +203,8 @@ public class AllocationRequestService {
                         .project(project)
                         .requestedByPm(currentUser.getStaff())
                         .task(task)
+                        .milestone(milestone)
+                        .scope(scope)
                         .reviewedByTl(tl) // TL được định tuyến theo vị trí (null nếu chưa/nhiều phòng ban khớp)
                         .jobPosition(jobPosition)
                         .jobLevel(jobLevel)
@@ -261,6 +274,8 @@ public class AllocationRequestService {
         validateWindow(req.getStartDate(), req.getEndDate(), ar.getProject(), task);
 
         ar.setTask(task);
+        ar.setMilestone(resolveMilestone(req.getMilestoneId(), ar.getProject().getProjectId()));
+        ar.setScope(resolveScope(req.getScopeId(), ar.getProject().getProjectId()));
         JobPosition newJobPosition = req.getJobPositionId() != null
                 ? jobPositionRepo.findById(req.getJobPositionId()).orElse(null) : null;
         ar.setJobPosition(newJobPosition);
@@ -1192,6 +1207,34 @@ public class AllocationRequestService {
                 .orElseThrow(() -> new AppException("Không tìm thấy yêu cầu nguồn lực", HttpStatus.NOT_FOUND));
     }
 
+    /** Milestone tuỳ chọn — phải thuộc đúng dự án của yêu cầu (null nếu không gửi). */
+    private ProjectMilestone resolveMilestone(Long milestoneId, Long projectId) {
+        if (milestoneId == null) {
+            return null;
+        }
+        ProjectMilestone m = milestoneRepo.findById(milestoneId)
+                .filter(x -> !x.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy cột mốc", HttpStatus.NOT_FOUND));
+        if (m.getProject() == null || !m.getProject().getProjectId().equals(projectId)) {
+            throw new AppException("Cột mốc được chọn không thuộc dự án này", HttpStatus.BAD_REQUEST);
+        }
+        return m;
+    }
+
+    /** Scope item tuỳ chọn — phải thuộc đúng dự án của yêu cầu (null nếu không gửi). */
+    private ProjectScope resolveScope(Long scopeId, Long projectId) {
+        if (scopeId == null) {
+            return null;
+        }
+        ProjectScope s = scopeRepo.findById(scopeId)
+                .filter(x -> !x.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy hạng mục phạm vi", HttpStatus.NOT_FOUND));
+        if (s.getProject() == null || !s.getProject().getProjectId().equals(projectId)) {
+            throw new AppException("Hạng mục phạm vi được chọn không thuộc dự án này", HttpStatus.BAD_REQUEST);
+        }
+        return s;
+    }
+
     private AllocationRequestDto toDto(AllocationRequest a) {
         return AllocationRequestDto.builder()
                 .id(a.getId())
@@ -1206,6 +1249,10 @@ public class AllocationRequestService {
                 .projectEndDate(a.getProject() != null ? a.getProject().getEndDate() : null)
                 .taskStartDate(a.getTask() != null ? a.getTask().getStartDate() : null)
                 .taskDueDate(a.getTask() != null ? a.getTask().getDueDate() : null)
+                .milestoneId(a.getMilestone() != null ? a.getMilestone().getMilestoneId() : null)
+                .milestoneName(a.getMilestone() != null ? a.getMilestone().getName() : null)
+                .scopeId(a.getScope() != null ? a.getScope().getScopeId() : null)
+                .scopeName(a.getScope() != null ? a.getScope().getDescription() : null)
                 .requestedByName(a.getRequestedByPm() != null ? a.getRequestedByPm().getFullName() : null)
                 .requestedStaffId(a.getRequestedStaff() != null ? a.getRequestedStaff().getStaffId() : null)
                 .requestedStaffName(a.getRequestedStaff() != null ? a.getRequestedStaff().getFullName() : null)
