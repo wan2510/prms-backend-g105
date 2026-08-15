@@ -19,6 +19,7 @@ import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
 import com.g105.prms_backend.model.dto.conflict.CastVoteRequest;
 import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
 import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.model.dto.conflict.ConfirmFinalDecisionRequest;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
 import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.model.dto.conflict.ProposeResolutionRequest;
@@ -146,8 +147,17 @@ public class ConflictController {
     @PreAuthorize("hasRole('RESOURCE_MANAGER')")
     public ResponseEntity<Void> close(@PathVariable Long id,
                                       @Valid @RequestBody CloseConflictRequest req) {
-        svc.close(id, req); 
+        svc.close(id, req);
         return ResponseEntity.ok().build();
+    }
+
+    // CASE A — RM chốt Final Decision (Resolution Type đã thống nhất) cho luồng thường.
+    // Sau khi chốt, chỉ hành động khớp loại này được thực thi (khoá ở BE lẫn FE).
+    @PostMapping("/{id}/final-decision")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public ConflictCaseDto confirmFinalDecision(@PathVariable Long id,
+                                                @Valid @RequestBody ConfirmFinalDecisionRequest req) {
+        return svc.confirmFinalDecision(id, req);
     }
 
     // (Đã bỏ endpoint POST /raise-flag: Staff không còn tự báo cáo xung đột —

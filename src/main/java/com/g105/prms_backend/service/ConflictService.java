@@ -19,6 +19,7 @@ import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
 import com.g105.prms_backend.model.dto.conflict.CastVoteRequest;
 import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
 import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
+import com.g105.prms_backend.model.dto.conflict.ConfirmFinalDecisionRequest;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
 import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.model.dto.conflict.ProposalDto;
@@ -30,6 +31,7 @@ import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.Conflict;
+import com.g105.prms_backend.model.entity.EscalationCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
 import com.g105.prms_backend.model.entity.ResolveWay;
 import com.g105.prms_backend.model.entity.Staff;
@@ -38,6 +40,7 @@ import com.g105.prms_backend.model.entity.Vote;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
+import com.g105.prms_backend.repository.EscalationCaseRepository;
 import com.g105.prms_backend.repository.HiringRequestRepository;
 import com.g105.prms_backend.repository.ReportRepository;
 import com.g105.prms_backend.repository.ResolutionProposalRepository;
@@ -61,6 +64,7 @@ public class ConflictService {
     private final HiringRequestRepository hiringRequestRepo;
     private final VoteRepository voteRepo;                 // SCR-36
     private final ResolveWayRepository resolveWayRepo;     // SCR-36
+    private final EscalationCaseRepository escalationRepo; // đưa vụ việc về RM sau khi Director quyết
     private final EffortCalculationService effortCalc;     // nguồn duy nhất của mọi con số tải
 
     private static final Set<String> VALID_CONFLICT_TYPES = Set.of(
@@ -138,7 +142,7 @@ public class ConflictService {
         // hồ sơ vụ việc phải nói người này đang quá tải BÂY GIỜ, chứ không kể lại
         // những phân bổ đã hết hiệu lực từ năm ngoái.
         BigDecimal alloc = effortCalc.forDisplay(
-            effortCalc.peakUtilizationFromToday(c.getStaff().getStaffId()));
+            effortCalc.peakForConflictFromToday(c.getStaff().getStaffId()));
         List<ProposalDto> proposals = proposalRepo
             .findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(c.getConflictCaseId())
             .stream().map(this::toProposalDto).collect(Collectors.toList());
@@ -153,11 +157,27 @@ public class ConflictService {
             .rmAnalysis(c.getRmAnalysis())
             .currentAllocationPercent(alloc)
             .proposals(proposals)
+            // Final Decision đã chốt (nếu có) + hành động được phép, để FE khoá đúng nút.
+            .finalDecisionType(c.getFinalDecisionType())
+            .finalDecisionSource(c.getFinalDecisionSource())
+            .finalDecisionAction(c.getFinalDecisionType() != null
+                ? ResolutionPolicy.allowedAction(c.getFinalDecisionType()).name() : null)
+            .finalDecisionByName(c.getFinalDecisionBy() != null ? c.getFinalDecisionBy().getFullName() : null)
+            .finalDecisionAt(c.getFinalDecisionAt())
             .build();
     }
 
     public List<ConflictCaseDto> list(String status) {
         String role = currentRole();
+        // Trước khi liệt kê cho các vai trò nhìn toàn trung tâm, quét lại tải theo
+        // PHÂN BỔ để những xung đột "sắp diễn ra" (đã phân bổ vượt trần nhưng chưa có
+        // task hoặc chưa tới ngày quá tải) hiện ra ngay — kể cả với phân bổ được tạo
+        // ngoài luồng acceptCandidate (dữ liệu seed/import).
+        if (Set.of("RESOURCE_MANAGER", "DIRECTOR", "HR").contains(role)) {
+            // Đưa các vụ đã có quyết định của Director trở lại RM trước, rồi mới quét tải.
+            reconcileEscalatedDecisions();
+            rescanOverAllocations();
+        }
         List<Conflict> cases;
         if ("RESOURCE_MANAGER".equals(role)) {
             cases = status != null && !status.isBlank()
@@ -293,10 +313,135 @@ public class ConflictService {
         conflictRepo.save(c);
     }
 
+    /**
+     * CASE A — RM CHỐT Final Decision cho luồng thống nhất thường: sau khi các bên đề
+     * xuất & bỏ phiếu, RM chọn Resolution Type đã thống nhất. Cả luồng này và luồng
+     * Director (EscalationService) đều ghi vào cùng {@code finalDecisionType}, nên phần
+     * khoá hành động phía sau dùng CHUNG một logic ({@link ResolutionPolicy}).
+     *
+     * <p>KHÔNG tự động resolve: Final Decision chỉ là "đã quyết hướng xử lý". Vụ việc
+     * chỉ chuyển RESOLVED khi đã thực thi hành động và tải thực tế ≤ ngưỡng (recalc).
+     */
+    @Transactional
+    public ConflictCaseDto confirmFinalDecision(Long caseId, ConfirmFinalDecisionRequest req) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
+        if (c.getFinalDecisionType() != null)
+            throw new AppException("Vụ việc đã chốt Final Decision — không đổi loại phương án được nữa.", HttpStatus.CONFLICT);
+        if (Set.of("CLOSED", "RAISING").contains(c.getStatus()))
+            throw new AppException("Vụ việc đã đóng hoặc đã trình lên Director — không chốt Final Decision tại đây.", HttpStatus.CONFLICT);
+
+        String type = req.getResolutionType() == null ? null : req.getResolutionType().trim().toUpperCase();
+        if (!ResolutionPolicy.isValidResolutionType(type))
+            throw new AppException("Loại phương án không hợp lệ để chốt Final Decision.", HttpStatus.BAD_REQUEST);
+
+        // Final Decision phải ứng với một phương án ĐÃ ĐƯỢC ĐỀ XUẤT trong vụ việc —
+        // không cho chốt một loại chưa ai đưa ra.
+        boolean proposed = proposalRepo
+            .findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(caseId).stream()
+            .anyMatch(p -> type.equalsIgnoreCase(p.getOptionType()));
+        if (!proposed)
+            throw new AppException("Chưa có phương án nào thuộc loại này được đề xuất để chốt.", HttpStatus.BAD_REQUEST);
+
+        Staff me = currentStaffOrNull() != null ? currentStaff() : null;
+        applyFinalDecision(c, type, "NORMAL", me, null);
+        audit("UPDATE", c, null, "{\"finalDecisionType\":\"" + type + "\",\"source\":\"NORMAL\"}");
+        return toDto(c);
+    }
+
+    /**
+     * Ghi Final Decision lên conflict — dùng CHUNG cho luồng thường (RM chốt) và
+     * luồng Director (EscalationService gọi qua bean này). Đặt tại đây để đúng một
+     * nơi biết cách set các cột finalDecision*, tránh nhân đôi logic.
+     */
+    @Transactional
+    public void applyFinalDecision(Conflict c, String resolutionType, String source, Staff by, String extraNote) {
+        c.setFinalDecisionType(resolutionType);
+        c.setFinalDecisionSource(source);
+        c.setFinalDecisionAt(OffsetDateTime.now());
+        c.setFinalDecisionBy(by);
+        // "Nhận định của RM" được cập nhật theo phương án đã chốt để hồ sơ vụ việc phản
+        // ánh đúng hướng xử lý (yêu cầu người dùng).
+        c.setRmAnalysis(mergeDecisionNote(c.getRmAnalysis(), resolutionType, source, extraNote));
+        c.setUpdatedAt(OffsetDateTime.now());
+        conflictRepo.save(c);
+    }
+
+    /** Nhãn tiếng Việt của một Resolution Type (đồng bộ với FE RESOLUTION_TYPE). */
+    private static String resolutionLabel(String type) {
+        if (type == null) return "";
+        return switch (type.trim().toUpperCase()) {
+            case "REBALANCE_ALLOCATION" -> "Cân bằng lại % phân bổ";
+            case "ADJUST_TIMELINE" -> "Điều chỉnh timeline";
+            case "SUBSTITUTE_STAFF" -> "Thay thế nhân sự";
+            case "INITIATE_TRAINING" -> "Kế hoạch đào tạo";
+            default -> type;
+        };
+    }
+
+    /**
+     * Ghép một dòng "[Phương án cuối]" vào Nhận định của RM, nêu rõ nguồn (Director hay
+     * thống nhất) và loại phương án; kèm nội dung quyết định nếu có. Chống nhân đôi nếu
+     * đã có dòng này (vd chạy lại reconcile).
+     */
+    private static String mergeDecisionNote(String existing, String type, String source, String extra) {
+        String base = existing == null ? "" : existing.trim();
+        if (base.contains("[Phương án cuối]")) return base;
+        String srcLabel = "DIRECTOR".equals(source) ? "Director quyết định" : "Thống nhất (PM/RM/TL)";
+        String note = "[Phương án cuối] " + srcLabel + ": " + resolutionLabel(type)
+            + (extra != null && !extra.isBlank() ? " — " + extra.trim() : "");
+        return base.isEmpty() ? note : base + "\n" + note;
+    }
+
+    /**
+     * Đưa vụ việc TRỞ LẠI cho RM sau khi Director đã quyết: mọi conflict đang RAISING mà
+     * escalation của nó đã DECIDED thì áp Final Decision (theo type suy ra được) và chuyển
+     * RAISING → ANALYSING để RM/PM thực thi. Nhờ vậy dữ liệu cũ (đã quyết trước khi có
+     * bước hội tụ Final Decision) cũng được mở khoá, không kẹt mãi ở "Đã trình lên".
+     */
+    @Transactional
+    public void reconcileEscalatedDecisions() {
+        for (EscalationCase e : escalationRepo.findAllByOrderByCreatedAtDesc()) {
+            if (!"DECIDED".equals(e.getStatus())) continue;
+            Conflict c = e.getConflictCase();
+            if (c == null || !"RAISING".equals(c.getStatus())) continue;
+
+            if (c.getFinalDecisionType() == null
+                    && ResolutionPolicy.isValidResolutionType(e.getRecommendedOption())) {
+                c.setFinalDecisionType(e.getRecommendedOption().trim().toUpperCase());
+                c.setFinalDecisionSource("DIRECTOR");
+                c.setFinalDecisionAt(e.getDecisionAt() != null ? e.getDecisionAt() : OffsetDateTime.now());
+            }
+            c.setRmAnalysis(mergeDecisionNote(c.getRmAnalysis(), c.getFinalDecisionType(),
+                    "DIRECTOR", e.getDirectorDecision()));
+            c.setStatus("ANALYSING");
+            c.setUpdatedAt(OffsetDateTime.now());
+            conflictRepo.save(c);
+        }
+    }
+
+    /**
+     * BACKEND ENFORCEMENT (rule #5): một hành động thực thi (sửa phân bổ / thay người)
+     * chỉ được phép nếu KHỚP Final Decision đã chốt của MỌI vụ việc còn mở của nhân sự
+     * bị ảnh hưởng. Có vụ việc đã chốt loại khác → chặn, không cho bypass bằng cách gọi
+     * API trực tiếp. Vụ việc CHƯA chốt Final Decision thì không ràng buộc ở đây (giai
+     * đoạn phân tích vẫn được điều chỉnh tự do).
+     */
+    public void assertActionAllowedForStaff(Integer staffId, ResolutionPolicy.ConflictAction requested) {
+        for (Conflict c : conflictRepo.findAllByOrderByDetectedAtDesc()) {
+            if (c.getStaff() == null || !c.getStaff().getStaffId().equals(staffId)) continue;
+            if (c.getFinalDecisionType() == null) continue;
+            if (!Set.of("DETECTED", "ANALYSING").contains(c.getStatus())) continue;
+            if (ResolutionPolicy.allowedAction(c.getFinalDecisionType()) != requested) {
+                throw new AppException(ResolutionPolicy.MISMATCH_MESSAGE, HttpStatus.CONFLICT);
+            }
+        }
+    }
+
     public AllocationAnalysisDto analysis(Integer staffId) {
         // Con số dẫn dắt phân tích là ĐỈNH tải theo ngày; danh sách phân công bên
         // dưới chỉ để RM đối chiếu xem đoạn nào chồng nhau, không phải phép cộng.
-        BigDecimal total = effortCalc.forDisplay(effortCalc.peakUtilizationFromToday(staffId));
+        BigDecimal total = effortCalc.forDisplay(effortCalc.peakForConflictFromToday(staffId));
         List<AllocationAnalysisDto.AssignmentSummary> sums =
             assignmentRepo.findActiveByStaff(staffId).stream()
             .map(a -> AllocationAnalysisDto.AssignmentSummary.builder()
@@ -415,8 +560,19 @@ public class ConflictService {
         if ("RESOLVE".equalsIgnoreCase(req.getAction())) {
             boolean hasPending = proposalRepo.findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(caseId)
                 .stream().anyMatch(p -> "Pending".equals(p.getResponseStatus()));
-            if (hasPending && !req.isForce())
-                throw new AppException("Còn đề xuất chưa được phản hồi", HttpStatus.CONFLICT);
+            // Bỏ "cưỡng chế" (force): RM chỉ đóng được khi mọi phương án đã có phản hồi.
+            if (hasPending)
+                throw new AppException("Còn đề xuất chưa được phản hồi — hãy phản hồi hết trước khi đóng.",
+                    HttpStatus.CONFLICT);
+            // Rule #9: KHÔNG giả vờ resolve. Với xung đột quá tải, chỉ đóng khi tải thực
+            // tế đã ≤ ngưỡng trên mọi NGÀY LÀM VIỆC (recalc theo working day; T7/CN không tính).
+            if ("OVER_ALLOCATION".equals(c.getConflictType())
+                    && effortCalc.isOverAllocated(effortCalc.peakForConflictFromToday(c.getStaff().getStaffId()))) {
+                throw new AppException(
+                    "Tải vẫn vượt ngưỡng trên ít nhất một ngày làm việc — chưa thể đánh dấu đã xử lý. "
+                        + "Hãy thực thi phương án đã chốt (sửa phân bổ / thay người) cho tới khi hết quá tải.",
+                    HttpStatus.CONFLICT);
+            }
             c.setStatus("CLOSED");
             auditAction = "UPDATE";
         } else {
@@ -428,7 +584,7 @@ public class ConflictService {
 
         audit(auditAction, c,
             "{\"status\":\"" + oldStatus + "\"}",
-            "{\"status\":\"" + c.getStatus() + "\",\"force\":" + req.isForce() + "}");
+            "{\"status\":\"" + c.getStatus() + "\"}");
     }
 
     /**
@@ -539,12 +695,15 @@ public class ConflictService {
 
     @Transactional
     public void checkAndCreateConflictCase(Integer staffId) {
-        BigDecimal peak = effortCalc.peakUtilizationFromToday(staffId);
+        BigDecimal peak = effortCalc.peakForConflictFromToday(staffId);
 
         if (effortCalc.isOverAllocated(peak)) {
+            // RAISING = đã trình lên Director và đang TẠM DỪNG chờ quyết định cuối:
+            // phải coi là "đã có vụ việc mở" để KHÔNG tạo lại bản trùng (tránh #5 RAISING
+            // rồi rescan lại đẻ ra #6). Chỉ khi vụ việc đã CLOSED mới cho phép mở vụ mới.
             boolean exists = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
                 .anyMatch(c -> c.getStaff().getStaffId().equals(staffId)
-                    && Set.of("DETECTED", "ANALYSING").contains(c.getStatus()));
+                    && Set.of("DETECTED", "ANALYSING", "RAISING").contains(c.getStatus()));
 
             if (!exists) {
                 var staff = staffRepo.findById(staffId)
@@ -575,7 +734,7 @@ public class ConflictService {
      */
     @Transactional
     public void revaluateOverAllocation(Integer staffId) {
-        BigDecimal peak = effortCalc.peakUtilizationFromToday(staffId);
+        BigDecimal peak = effortCalc.peakForConflictFromToday(staffId);
         if (effortCalc.isOverAllocated(peak)) {
             checkAndCreateConflictCase(staffId);
             return;
@@ -584,6 +743,61 @@ public class ConflictService {
             if (c.getStaff() != null && c.getStaff().getStaffId().equals(staffId)
                     && "OVER_ALLOCATION".equals(c.getConflictType())
                     && Set.of("DETECTED", "ANALYSING").contains(c.getStatus())) {
+                c.setStatus("CLOSED");
+                c.setUpdatedAt(OffsetDateTime.now());
+                conflictRepo.save(c);
+            }
+        }
+    }
+
+    /**
+     * Quét TOÀN BỘ nhân sự, tái đánh giá over-allocation theo mức PHÂN BỔ hiện hành:
+     * tạo case cho ai đang vượt trần và tự đóng case cũ của ai đã hết vượt. Gọi khi
+     * RM/Director/HR mở màn danh sách xung đột, để cả những phân bổ KHÔNG đi qua luồng
+     * duyệt acceptCandidate (dữ liệu seed/import, sửa tay) cũng được phát hiện — không
+     * chỉ những lần vừa nhận ứng viên. Một nhân sự lỗi không được chặn cả lần quét.
+     */
+    @Transactional
+    public void rescanOverAllocations() {
+        for (Staff s : staffRepo.findAll()) {
+            try {
+                revaluateOverAllocation(s.getStaffId());
+                // Dọn các bản trùng đã lỡ tạo trước khi có luật chống tạo lại.
+                closeDuplicateOverAllocations(s.getStaffId());
+            } catch (Exception ignore) {
+                // bỏ qua để tiếp tục quét những người còn lại
+            }
+        }
+    }
+
+    /**
+     * Dọn TRÙNG LẶP: mỗi nhân sự chỉ giữ MỘT vụ over-allocation đang mở. Ưu tiên giữ
+     * vụ đã tiến xa nhất (RAISING &gt; ANALYSING &gt; DETECTED), cùng mức thì giữ vụ CŨ
+     * nhất (id nhỏ hơn); các bản còn lại đóng như trùng lặp. Xử lý dữ liệu đã lỡ tạo
+     * trùng (vd #5 RAISING + #6 DETECTED cùng một người) mà không thể đóng tay vì đang
+     * quá tải. KHÔNG đụng tới vụ đã CLOSED.
+     */
+    @Transactional
+    public void closeDuplicateOverAllocations(Integer staffId) {
+        List<Conflict> open = conflictRepo.findAllByOrderByDetectedAtDesc().stream()
+            .filter(c -> c.getStaff() != null && c.getStaff().getStaffId().equals(staffId)
+                && "OVER_ALLOCATION".equals(c.getConflictType())
+                && Set.of("DETECTED", "ANALYSING", "RAISING").contains(c.getStatus()))
+            .collect(Collectors.toList());
+        if (open.size() <= 1) return;
+
+        Conflict keep = open.stream().max(
+            java.util.Comparator
+                .comparingInt((Conflict c) -> switch (c.getStatus()) {
+                    case "RAISING" -> 3;
+                    case "ANALYSING" -> 2;
+                    default -> 1;
+                })
+                .thenComparing(c -> -c.getConflictCaseId()))   // cùng mức: giữ id nhỏ nhất (cũ nhất)
+            .orElse(open.get(0));
+
+        for (Conflict c : open) {
+            if (!c.getConflictCaseId().equals(keep.getConflictCaseId())) {
                 c.setStatus("CLOSED");
                 c.setUpdatedAt(OffsetDateTime.now());
                 conflictRepo.save(c);

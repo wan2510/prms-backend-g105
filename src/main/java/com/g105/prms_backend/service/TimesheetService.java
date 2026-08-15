@@ -69,13 +69,28 @@ public class TimesheetService {
         Project project = projectRepo.findById(req.getProjectId())
                 .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
 
-        // Chỉ được ghi cho dự án mình có assignment
-        boolean assigned = assignmentRepo.findAllByStaffOrderByStartDateDesc(staff.getStaffId()).stream()
-                .anyMatch(a -> a.getProject() != null
-                        && req.getProjectId().equals(a.getProject().getProjectId()));
-        if (!assigned) {
+        // BF-07: chỉ ghi cho dự án mình CÓ phân công (nếu không → reject, exception path).
+        var myAllocs = assignmentRepo.findAllByStaffOrderByStartDateDesc(staff.getStaffId()).stream()
+                .filter(a -> a.getProject() != null
+                        && req.getProjectId().equals(a.getProject().getProjectId()))
+                .toList();
+        if (myAllocs.isEmpty()) {
             throw new AppException("Bạn chưa được phân công vào dự án này nên không thể ghi timesheet.",
                     HttpStatus.FORBIDDEN);
+        }
+
+        // BF-07 exception path: ngày công phải NẰM TRONG khoảng thời gian của một phân
+        // bổ vào dự án đó — không cho chấm công ngoài timeline (trước ngày bắt đầu hay
+        // sau ngày kết thúc phân bổ).
+        boolean withinTimeline = myAllocs.stream().anyMatch(a ->
+                a.getStartDate() != null && a.getEndDate() != null
+                        && !req.getWorkDate().isBefore(a.getStartDate())
+                        && !req.getWorkDate().isAfter(a.getEndDate()));
+        if (!withinTimeline) {
+            throw new AppException(
+                    "Ngày " + req.getWorkDate() + " nằm ngoài thời gian bạn được phân công vào dự án này. "
+                            + "Chỉ chấm công trong khoảng thời gian của phân bổ.",
+                    HttpStatus.BAD_REQUEST);
         }
 
         // GBR: 1 bản ghi / staff / project / ngày

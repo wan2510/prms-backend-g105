@@ -42,4 +42,17 @@ public class ConflictCaseDto {
     BigDecimal currentAllocationPercent;
     /** Các phương án giải quyết đã đề xuất, kèm kết quả bỏ phiếu, sắp xếp theo thời gian tạo. */
     List<ProposalDto> proposals;
+
+    /**
+     * FINAL DECISION đã chốt (Resolution Type), null nếu chưa chốt. Khi khác null,
+     * FE khoá các hành động không khớp theo {@link #finalDecisionAction}.
+     */
+    String finalDecisionType;
+    /** Hành động được phép ứng với Final Decision: EDIT_ALLOCATION | CHANGE_STAFF | TRAINING | NONE. */
+    String finalDecisionAction;
+    /** Nguồn quyết định: NORMAL (thống nhất thường) | DIRECTOR (escalation). */
+    String finalDecisionSource;
+    /** Người chốt Final Decision. */
+    String finalDecisionByName;
+    OffsetDateTime finalDecisionAt;
 }

@@ -21,10 +21,6 @@ public class CloseConflictRequest {
      */
     @NotBlank
     String action;
-    /**
-     * Cho phép đóng vụ việc dù vẫn còn đề xuất ở trạng thái Pending chưa ai phản hồi.
-     * Mặc định false để tránh đóng nhầm khi các bên còn đang thương lượng; giá trị
-     * cờ này được ghi lại trong audit log.
-     */
-    boolean force;
+    // (Đã bỏ "force/cưỡng chế" theo yêu cầu BA: RM chỉ đóng được khi mọi phương án
+    //  đã có phản hồi và — với xung đột quá tải — tải thực tế đã ≤ ngưỡng.)
 }

@@ -75,6 +75,31 @@ public class Conflict {
     @Column(name = "rm_analysis", columnDefinition = "NVARCHAR(MAX)")
     private String rmAnalysis;
 
+    /**
+     * FINAL DECISION — loại phương án (Resolution Type) đã được CHỐT làm quyết định
+     * cuối cùng. Cả hai con đường hội tụ về đây: (A) PM/RM/TL thống nhất một phương
+     * án, hoặc (B) Director quyết định khi vụ việc được escalate. Khi khác null tức
+     * đã chốt: chỉ hành động khớp với loại này mới được thực thi (khoá theo
+     * {@code ResolutionPolicy}). null = chưa chốt, chưa khoá hành động.
+     *
+     * <p>Cột additive nullable — Hibernate ddl-auto=update tự thêm, không đổi schema tay.
+     */
+    @Column(name = "final_decision_type", length = 100)
+    private String finalDecisionType;
+
+    /** Nguồn của Final Decision: NORMAL (thống nhất thường) hoặc DIRECTOR (escalation). */
+    @Column(name = "final_decision_source", length = 20)
+    private String finalDecisionSource;
+
+    /** Thời điểm chốt Final Decision. */
+    @Column(name = "final_decision_at")
+    private OffsetDateTime finalDecisionAt;
+
+    /** Người chốt Final Decision (RM ở luồng thường, hoặc Director ở luồng escalation). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "final_decision_by_id")
+    private Staff finalDecisionBy;
+
     /** Thời điểm hệ thống phát hiện xung đột; trùng createdAt vì case sinh ngay lúc phát hiện. */
     @Column(name = "detected_at", nullable = false)
     private OffsetDateTime detectedAt;

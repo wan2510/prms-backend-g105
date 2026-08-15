@@ -24,11 +24,21 @@ public class AssignmentService {
     private final StaffMemberRepository staffRepo;
     /** Nguồn duy nhất sinh ra phần trăm phân bổ; service này không tự nhân chia. */
     private final EffortCalculationService effortCalc;
+    /** Khoá hành động theo Final Decision + tái tính tải sau khi thực thi. */
+    private final ConflictService conflictService;
 
     @Transactional
     public void updateAssignment(Long assignmentId, UpdateAssignmentRequest req) {
         Allocation assignment = assignmentRepo.findById(assignmentId)
             .orElseThrow(() -> new AppException("Không tìm thấy phân công", HttpStatus.NOT_FOUND));
+
+        Integer staffId = assignment.getStaff() != null ? assignment.getStaff().getStaffId() : null;
+        // Rule #5: nếu nhân sự có vụ việc đã CHỐT Final Decision, chỉ được thực thi đúng
+        // hành động khớp loại đó. "Sửa phân bổ" = EDIT_ALLOCATION. Chặn ở BE, không cho
+        // bypass bằng cách gọi thẳng API.
+        if (staffId != null) {
+            conflictService.assertActionAllowedForStaff(staffId, ResolutionPolicy.ConflictAction.EDIT_ALLOCATION);
+        }
 
         if (req.getStartDate() != null) {
             assignment.setStartDate(req.getStartDate());
@@ -44,6 +54,11 @@ public class AssignmentService {
         }
         assignment.setUpdatedAt(OffsetDateTime.now());
         assignmentRepo.save(assignment);
+
+        // Rule #9: recalc tải theo working day; tự đóng vụ việc nếu đã ≤ ngưỡng, giữ mở nếu vẫn quá tải.
+        if (staffId != null) {
+            conflictService.revaluateOverAllocation(staffId);
+        }
     }
 
     @Transactional
@@ -51,11 +66,24 @@ public class AssignmentService {
         Allocation assignment = assignmentRepo.findById(assignmentId)
             .orElseThrow(() -> new AppException("Không tìm thấy phân công", HttpStatus.NOT_FOUND));
 
+        Integer oldStaffId = assignment.getStaff() != null ? assignment.getStaff().getStaffId() : null;
+        // Rule #5: "Thay người" = CHANGE_STAFF — phải khớp Final Decision của nhân sự bị ảnh hưởng.
+        if (oldStaffId != null) {
+            conflictService.assertActionAllowedForStaff(oldStaffId, ResolutionPolicy.ConflictAction.CHANGE_STAFF);
+        }
+
         Staff newStaff = staffRepo.findById(req.getNewStaffId())
             .orElseThrow(() -> new AppException("Không tìm thấy nhân sự thay thế phù hợp", HttpStatus.NOT_FOUND));
 
         assignment.setStaff(newStaff);
         assignment.setUpdatedAt(OffsetDateTime.now());
         assignmentRepo.save(assignment);
+
+        // Recalc CẢ hai: người cũ (tải giảm → có thể hết xung đột) và người mới (tải có
+        // thể tăng → có thể sinh xung đột mới).
+        if (oldStaffId != null) {
+            conflictService.revaluateOverAllocation(oldStaffId);
+        }
+        conflictService.revaluateOverAllocation(newStaff.getStaffId());
     }
 }

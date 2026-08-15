@@ -110,9 +110,12 @@ public class TaskService {
         // được tính lại từ giờ + ngày, đây chỉ là chốt chặn đầu vào.
         effortCalc.taskPercentFromHours(req.getPlannedHours(), req.getStartDate(), req.getDueDate());
 
+        ProjectMilestone milestone = resolveMilestone(req.getMilestoneId(), project);
+        requireWithinMilestone(milestone, req.getStartDate(), req.getDueDate());
+
         Task task = Task.builder()
                 .project(project)
-                .milestone(resolveMilestone(req.getMilestoneId(), project))
+                .milestone(milestone)
                 .scope(resolveScope(req.getScopeId(), project))
                 .assignedStaff(resolveStaff(req.getAssignedStaffId(), project))
                 .title(req.getTitle())
@@ -159,6 +162,9 @@ public class TaskService {
         if (req.getRequiredSkillId() != null) task.setRequiredSkillId(req.getRequiredSkillId());
         if (req.getJobLevelId() != null) task.setJobLevelId(req.getJobLevelId());
         requireUsableSchedule(task.getStartDate(), task.getDueDate());
+        // Sau khi đã áp mọi thay đổi ngày và milestone: khoảng ngày của task phải nằm
+        // trọn trong milestone đang gắn (dù milestone hay ngày mới đổi, hay giữ nguyên).
+        requireWithinMilestone(task.getMilestone(), task.getStartDate(), task.getDueDate());
         if (task.getPlannedHours() == null) {
             throw new AppException(
                     "Task phải có số giờ kế hoạch. Thiếu giá trị này thì hệ thống coi như task "
@@ -367,6 +373,26 @@ public class TaskService {
             throw new AppException("Bạn không phải PM của dự án chứa task này", HttpStatus.FORBIDDEN);
         }
         return task;
+    }
+
+    /**
+     * Khi task gắn vào một milestone, khoảng ngày của task phải NẰM TRỌN trong khoảng
+     * của milestone: không bắt đầu trước ngày mở mốc, không kết thúc sau ngày chốt mốc.
+     * Ràng buộc nghiệp vụ song song với việc khoá lịch phía UI, để dữ liệu vẫn đúng dù
+     * request đến từ nguồn khác (import, gọi API trực tiếp). Task không gắn milestone
+     * thì bỏ qua.
+     */
+    private void requireWithinMilestone(ProjectMilestone milestone, LocalDate startDate, LocalDate dueDate) {
+        if (milestone == null) {
+            return;
+        }
+        if (startDate.isBefore(milestone.getStartDate()) || dueDate.isAfter(milestone.getEndDate())) {
+            throw new AppException(
+                    "Ngày của task phải nằm trong khoảng của milestone \"" + milestone.getName() + "\" ("
+                            + milestone.getStartDate() + " → " + milestone.getEndDate() + "). "
+                            + "Hãy chọn lại ngày bắt đầu / hạn hoàn thành, hoặc đổi milestone.",
+                    HttpStatus.BAD_REQUEST);
+        }
     }
 
     private ProjectMilestone resolveMilestone(Long milestoneId, Project project) {

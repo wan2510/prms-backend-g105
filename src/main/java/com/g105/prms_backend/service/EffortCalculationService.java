@@ -425,6 +425,40 @@ public class EffortCalculationService {
     }
 
     /**
+     * Đỉnh mức GIỮ CHỖ (reservation — phân bổ nguồn lực đã duyệt) theo ngày trong
+     * một khoảng: với mỗi ngày cộng %allocation của mọi phân bổ đang chồng ngày đó,
+     * rồi lấy giá trị cao nhất. Đây chính là con số màn LỊCH phân bổ tô đỏ khi vượt
+     * trần — nguồn của xung đột "sắp diễn ra" dựa trên phân bổ chứ không phải task.
+     */
+    public BigDecimal peakReservation(Integer staffId, LocalDate from, LocalDate to) {
+        return peakOf(toSegments(reservationIntervals(staffId, from, to), from, to));
+    }
+
+    /** Đỉnh mức giữ chỗ trong cửa sổ mặc định tính từ hôm nay. */
+    public BigDecimal peakReservationFromToday(Integer staffId) {
+        return peakReservation(staffId, defaultWindowStart(), defaultWindowEnd());
+    }
+
+    /**
+     * Đỉnh tải dùng để PHÁT HIỆN XUNG ĐỘT phân bổ, tính từ hôm nay trong cửa sổ
+     * mặc định. Lấy giá trị LỚN HƠN giữa hai chuỗi:
+     * <ul>
+     *   <li>mức GIỮ CHỖ (phân bổ nguồn lực đã duyệt) — xung đột "sắp diễn ra":
+     *       nhân sự đã bị hứa cho nhiều dự án vượt quá trần dù chưa tới ngày, chưa
+     *       có task nào;</li>
+     *   <li>khối lượng TASK đã lập kế hoạch — xung đột theo công việc thực tế.</li>
+     * </ul>
+     * Nhờ đó xung đột hiện ra NGAY khi RM/PM phân bổ vượt trần, không phải đợi tới
+     * khi có task hoặc tới đúng ngày quá tải. Hai chuỗi là hai khái niệm độc lập nên
+     * KHÔNG cộng lại — chỉ so ai cao hơn thì con số đó dẫn dắt phát hiện.
+     */
+    public BigDecimal peakForConflictFromToday(Integer staffId) {
+        BigDecimal reservation = peakReservationFromToday(staffId);
+        BigDecimal planned = peakUtilizationFromToday(staffId);
+        return reservation.compareTo(planned) >= 0 ? reservation : planned;
+    }
+
+    /**
      * Đỉnh tải của nhiều nhân sự trong cửa sổ mặc định — dạng rút gọn để bên gọi
      * không phải tự dựng khoảng thời gian, nhờ đó độ dài cửa sổ chỉ được quyết định
      * tại đúng một nơi.

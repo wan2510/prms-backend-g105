@@ -38,6 +38,9 @@ public class EscalationService {
     private final AssignmentRepository assignmentRepo;
     private final UserAccountRepository userRepo;
     private final AuditLogRepository auditLogRepo;
+    /** Ghi Final Decision (dùng chung logic) + tái tính tải khi đóng escalation. */
+    private final ConflictService conflictService;
+    private final EffortCalculationService effortCalc;
 
     private Account currentAccount() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -180,13 +183,40 @@ public class EscalationService {
             decisionText = req.getDecisionText().trim();
         }
 
+        // CASE B — Final Decision phải là một Resolution Type (giống Case A) để khoá
+        // hành động thống nhất. Ưu tiên type Director chọn; nếu đồng ý phương án khuyến
+        // nghị và recommendedOption vốn là một type hợp lệ thì dùng luôn.
+        String type = req.getResolutionType() != null ? req.getResolutionType().trim().toUpperCase() : null;
+        if (!ResolutionPolicy.isValidResolutionType(type)
+                && req.isApproveRecommended()
+                && ResolutionPolicy.isValidResolutionType(e.getRecommendedOption())) {
+            type = e.getRecommendedOption().trim().toUpperCase();
+        }
+        if (!ResolutionPolicy.isValidResolutionType(type)) {
+            throw new AppException(
+                "Cần chọn loại phương án (Resolution Type) cho quyết định để hệ thống khoá đúng hành động xử lý.",
+                HttpStatus.BAD_REQUEST);
+        }
+
         e.setDirectorDecision(decisionText);
         e.setDecisionAt(OffsetDateTime.now());
         e.setStatus("DECIDED");
         e.setUpdatedAt(OffsetDateTime.now());
         var saved = escalationRepo.save(e);
 
-        audit("APPROVE", saved, null, "{\"directorDecision\":\"" + decisionText.replace("\"", "'") + "\"}");
+        // Hội tụ về CÙNG Final Decision model: ghi type Director đã quyết lên conflict
+        // (nguồn DIRECTOR), rồi mở khoá vụ việc (RAISING → ANALYSING) để RM thực thi đúng
+        // hành động đã quyết. RM nhận quyết định → chỉ action khớp type được bật.
+        Conflict c = saved.getConflictCase();
+        conflictService.applyFinalDecision(c, type, "DIRECTOR", currentStaff(), decisionText);
+        if ("RAISING".equals(c.getStatus())) {
+            c.setStatus("ANALYSING");
+            c.setUpdatedAt(OffsetDateTime.now());
+            conflictRepo.save(c);
+        }
+
+        audit("APPROVE", saved, null,
+            "{\"directorDecision\":\"" + decisionText.replace("\"", "'") + "\",\"finalDecisionType\":\"" + type + "\"}");
         return toDto(saved);
     }
 
@@ -197,16 +227,33 @@ public class EscalationService {
         if (e.getDirectorDecision() == null)
             throw new AppException("Director chưa ra quyết định cho vụ việc này", HttpStatus.BAD_REQUEST);
 
+        Conflict c = e.getConflictCase();
+        Integer sid = c.getStaff().getStaffId();
+        // Rule #9: tái tính tải theo working day (T7/CN không tính); tự đóng nếu đã hết quá tải.
+        conflictService.revaluateOverAllocation(sid);
+        Conflict fresh = conflictRepo.findById(c.getConflictCaseId()).orElse(c);
+        // KHÔNG giả vờ resolve: xung đột quá tải mà tải vẫn vượt ngưỡng thì chưa cho đóng.
+        if ("OVER_ALLOCATION".equals(fresh.getConflictType())
+                && !"CLOSED".equals(fresh.getStatus())
+                && effortCalc.isOverAllocated(effortCalc.peakForConflictFromToday(sid))) {
+            throw new AppException(
+                "Tải vẫn vượt ngưỡng trên ít nhất một ngày làm việc — hãy thực thi phương án đã chốt "
+                    + "(sửa phân bổ / thay người) cho tới khi hết quá tải trước khi đóng vụ việc.",
+                HttpStatus.CONFLICT);
+        }
+
         String oldStatus = e.getStatus();
         e.setDecisionRationale(req.getImplementationNotes());
         e.setStatus("CLOSED");
         e.setUpdatedAt(OffsetDateTime.now());
         var saved = escalationRepo.save(e);
 
-        var c = saved.getConflictCase();
-        c.setStatus("CLOSED");
-        c.setUpdatedAt(OffsetDateTime.now());
-        conflictRepo.save(c);
+        // Đóng conflict nếu recalc chưa tự đóng (vd loại không phải OVER_ALLOCATION).
+        if (!"CLOSED".equals(fresh.getStatus())) {
+            fresh.setStatus("CLOSED");
+            fresh.setUpdatedAt(OffsetDateTime.now());
+            conflictRepo.save(fresh);
+        }
 
         audit("UPDATE", saved,
             "{\"status\":\"" + oldStatus + "\"}",
