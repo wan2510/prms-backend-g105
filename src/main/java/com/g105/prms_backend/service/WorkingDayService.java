@@ -1,6 +1,5 @@
 package com.g105.prms_backend.service;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
@@ -12,8 +11,9 @@ import com.g105.prms_backend.exception.AppException;
 /**
  * Nguồn duy nhất định nghĩa "ngày công" của toàn hệ thống.
  *
- * <p>Ngày công = thứ Hai đến thứ Sáu. Mọi phép tính effort đều đi qua đây, nên khi
- * cần đổi quy tắc chỉ phải sửa đúng một chỗ.
+ * <p>Ngày công = CẢ TUẦN (thứ Hai đến Chủ Nhật). Trước đây chỉ tính T2–T6; nay dự án
+ * làm việc cả Thứ Bảy và Chủ Nhật nên mọi ngày đều là ngày công. Mọi phép tính effort
+ * đều đi qua đây, nên khi cần đổi quy tắc chỉ phải sửa đúng một chỗ.
  *
  * <p><b>Giới hạn đã biết:</b> lớp này CHƯA trừ ngày nghỉ lễ. Hệ thống hiện không lưu
  * lịch nghỉ ở bất kỳ đâu, và việc bổ sung sẽ phải thêm bảng mới vào cơ sở dữ liệu —
@@ -64,7 +64,8 @@ public class WorkingDayService {
      * @param date ngày cần kiểm tra; null được coi là không phải ngày công
      */
     public boolean isWorkingDay(LocalDate date) {
-        return date != null && !isWeekend(date);
+        // Cả tuần đều là ngày công (kể cả T7/CN).
+        return date != null;
     }
 
     /**
@@ -87,28 +88,12 @@ public class WorkingDayService {
                             + "hãy kiểm tra lại ngày bắt đầu và ngày kết thúc.",
                     HttpStatus.BAD_REQUEST);
         }
-        // Đếm trọn số tuần rồi xử lý phần dư, thay vì duyệt từng ngày: khoảng vài năm
-        // vẫn chỉ tốn một phép tính chứ không phải hàng nghìn vòng lặp.
-        long totalDays = span + 1;
-        long fullWeeks = totalDays / 7;
-        int count = (int) (fullWeeks * 5);
-        LocalDate cursor = from.plusDays(fullWeeks * 7);
-        while (!cursor.isAfter(to)) {
-            if (!isWeekend(cursor)) {
-                count++;
-            }
-            cursor = cursor.plusDays(1);
-        }
-        return count;
+        // Lịch làm việc cả tuần → mọi ngày trong khoảng đóng [from, to] đều là ngày công.
+        return (int) (span + 1);
     }
 
     /** Khoảng [from, to] có chứa ít nhất một ngày công không. */
     public boolean hasWorkingDay(LocalDate from, LocalDate to) {
         return countWorkingDays(from, to) > 0;
-    }
-
-    private boolean isWeekend(LocalDate d) {
-        DayOfWeek w = d.getDayOfWeek();
-        return w == DayOfWeek.SATURDAY || w == DayOfWeek.SUNDAY;
     }
 }

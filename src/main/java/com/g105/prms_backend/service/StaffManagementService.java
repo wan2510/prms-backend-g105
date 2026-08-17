@@ -137,6 +137,7 @@ public class StaffManagementService {
                 .team(s.getTeam() != null ? s.getTeam().getTeamName() : null)
                 .teamId(s.getTeam() != null ? s.getTeam().getTeamId() : null)
                 .contractType(s.getContractType())
+                .coreEmployee(s.getCoreEmployee())
                 .startDate(s.getActiveFrom())
                 .endDate(s.getActiveTo())
                 .systemRole(account != null ? account.getRole().getCode() : null)
@@ -234,6 +235,7 @@ public class StaffManagementService {
                 .fullName(req.getFullName())
                 .phone(req.getPhone())
                 .contractType(req.getContractType() != null ? req.getContractType() : "FULL_TIME")
+                .coreEmployee(req.getCoreEmployee())
                 .activeFrom(req.getStartDate())
                 .activeTo(req.getEndDate())
                 .status(HrStatus.STAFF_ACTIVE) // new profile is created ACTIVE
@@ -331,6 +333,7 @@ public class StaffManagementService {
         staff.setFullName(req.getFullName());
         staff.setPhone(req.getPhone());
         staff.setContractType(req.getContractType());
+        staff.setCoreEmployee(req.getCoreEmployee());
         staff.setActiveFrom(req.getStartDate());
         staff.setActiveTo(req.getEndDate());
         staff.setTeam(resolveTeam(req.getTeamId()));

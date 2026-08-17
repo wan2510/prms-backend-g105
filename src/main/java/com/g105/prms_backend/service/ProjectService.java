@@ -1,5 +1,6 @@
 package com.g105.prms_backend.service;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -29,6 +30,9 @@ public class ProjectService {
     // Khớp DB chk_project_status: CREATED|PENDING|ACTIVE|DELAYED|CANCELLED|FULFILLED|REACTIVATED.
     // "Hoàn thành" ánh xạ FULFILLED (DB không có COMPLETED).
     private static final Set<String> VALID_STATUS = Set.of("ACTIVE", "FULFILLED", "CANCELLED");
+
+    /** Múi giờ Hà Nội — mốc thời điểm đóng dự án hiển thị cho người dùng theo giờ VN. */
+    private static final java.time.ZoneId HANOI = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
@@ -115,6 +119,27 @@ public class ProjectService {
         projectRepo.save(project);
     }
 
+    /**
+     * PM tự đóng dự án: hạn hoàn thành chỉ là dự đoán nên chính PM chốt đóng. Đặt
+     * trạng thái FULFILLED và ghi mốc thời điểm đóng (giờ Hà Nội) để hiển thị.
+     */
+    @Transactional
+    public ProjectDto closeProject(Long id) {
+        Project project = requireOwned(id);
+        project.setStatus("FULFILLED");
+        project.setClosedAt(OffsetDateTime.now(HANOI));
+        return toDto(projectRepo.save(project));
+    }
+
+    /** PM kích hoạt lại một dự án đã đóng: về ACTIVE và xoá mốc thời điểm đóng. */
+    @Transactional
+    public ProjectDto reactivateProject(Long id) {
+        Project project = requireOwned(id);
+        project.setStatus("ACTIVE");
+        project.setClosedAt(null);
+        return toDto(projectRepo.save(project));
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────
 
     private Project requireOwned(Long id) {
@@ -164,6 +189,7 @@ public class ProjectService {
                 .ownerPmName(p.getOwnerPm() != null ? p.getOwnerPm().getFullName() : null)
                 .startDate(p.getStartDate())
                 .endDate(p.getEndDate())
+                .closedAt(p.getClosedAt())
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
                 .build();

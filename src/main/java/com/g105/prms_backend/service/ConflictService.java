@@ -18,8 +18,8 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.conflict.AllocationAnalysisDto;
 import com.g105.prms_backend.model.dto.conflict.CastVoteRequest;
 import com.g105.prms_backend.model.dto.conflict.CloseConflictRequest;
-import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
 import com.g105.prms_backend.model.dto.conflict.ConfirmFinalDecisionRequest;
+import com.g105.prms_backend.model.dto.conflict.ConflictCaseDto;
 import com.g105.prms_backend.model.dto.conflict.DashboardStatsDto;
 import com.g105.prms_backend.model.dto.conflict.PendingReportDto;
 import com.g105.prms_backend.model.dto.conflict.ProposalDto;
@@ -29,13 +29,13 @@ import com.g105.prms_backend.model.dto.conflict.ResourcePoolDto;
 import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.Conflict;
 import com.g105.prms_backend.model.entity.EscalationCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
 import com.g105.prms_backend.model.entity.ResolveWay;
 import com.g105.prms_backend.model.entity.Staff;
-import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.model.entity.Vote;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
@@ -458,8 +458,14 @@ public class ConflictService {
     public void propose(Long caseId, ProposeResolutionRequest req) {
         var c = conflictRepo.findById(caseId)
             .orElseThrow(() -> new AppException("Không tìm thấy dữ liệu", HttpStatus.NOT_FOUND));
-        if (!"ANALYSING".equals(c.getStatus()))
-            throw new AppException("Case phải ở trạng thái ANALYSING để đề xuất phương án", HttpStatus.BAD_REQUEST);
+        // TL/PM/RM chỉ đề xuất được khi case đang ANALYSING. Riêng Director còn được
+        // đề xuất thêm phương án khi vụ việc đã bị trình lên (RAISING) — Director tham
+        // gia cùng bàn phương án thay vì chỉ nhận báo cáo và tự ra phán quyết.
+        boolean isDirector = "DIRECTOR".equals(currentRole());
+        boolean allowed = "ANALYSING".equals(c.getStatus())
+            || (isDirector && "RAISING".equals(c.getStatus()));
+        if (!allowed)
+            throw new AppException("Case phải ở trạng thái ANALYSING (hoặc RAISING đối với Director) để đề xuất phương án", HttpStatus.BAD_REQUEST);
 
         ResolutionProposal p = ResolutionProposal.builder()
             .conflictCase(c)
@@ -481,7 +487,11 @@ public class ConflictService {
         ResolutionProposal p = proposalRepo.findById(proposalId)
             .orElseThrow(() -> new AppException("Không tìm thấy phương án đề xuất", HttpStatus.NOT_FOUND));
         Conflict c = p.getConflictCase();
-        if (Set.of("CLOSED", "RAISING").contains(c.getStatus())) {
+        boolean isDirector = "DIRECTOR".equals(currentRole());
+        // Case CLOSED thì ai cũng bị khoá. Case RAISING (đã trình lên Director): TL/PM/RM
+        // không còn được bầu nữa, nhưng Director thì được — đây chính là vòng bầu chọn của
+        // Director trên "Vụ việc trình lên", cùng cơ chế vote với TL/PM/RM.
+        if ("CLOSED".equals(c.getStatus()) || ("RAISING".equals(c.getStatus()) && !isDirector)) {
             throw new AppException("Conflict đã kết thúc — không thể bầu thêm", HttpStatus.CONFLICT);
         }
         Staff me = currentStaff();
@@ -519,7 +529,7 @@ public class ConflictService {
     }
 
     /**
-     * SCR-36 — resolve_way (dictionary) ứng với Resolution Type của proposal.
+     * resolve_way (dictionary) ứng với Resolution Type của proposal.
      * Cột vote.resolve_way_id NOT NULL sẵn có trong DB nên phải set; lazily
      * seed dictionary nếu chưa có (code = optionType). Tránh phải sửa schema.
      */
@@ -565,9 +575,10 @@ public class ConflictService {
                 throw new AppException("Còn đề xuất chưa được phản hồi — hãy phản hồi hết trước khi đóng.",
                     HttpStatus.CONFLICT);
             // Rule #9: KHÔNG giả vờ resolve. Với xung đột quá tải, chỉ đóng khi tải thực
-            // tế đã ≤ ngưỡng trên mọi NGÀY LÀM VIỆC (recalc theo working day; T7/CN không tính).
+            // tế đã ≤ ngưỡng trên mọi NGÀY LÀM VIỆC (recalc theo working day; lịch cả tuần).
+            // Ngoại lệ: nhân viên cốt lõi được phép vượt trần → không chặn đóng vì quá tải.
             if ("OVER_ALLOCATION".equals(c.getConflictType())
-                    && effortCalc.isOverAllocated(effortCalc.peakForConflictFromToday(c.getStaff().getStaffId()))) {
+                    && effortCalc.isOverAllocated(c.getStaff(), effortCalc.peakForConflictFromToday(c.getStaff().getStaffId()))) {
                 throw new AppException(
                     "Tải vẫn vượt ngưỡng trên ít nhất một ngày làm việc — chưa thể đánh dấu đã xử lý. "
                         + "Hãy thực thi phương án đã chốt (sửa phân bổ / thay người) cho tới khi hết quá tải.",

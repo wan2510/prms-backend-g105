@@ -125,6 +125,19 @@ public class Staff {
     @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
 
+    /**
+     * "Nhân viên cốt lõi" — do HR đánh dấu. Người cốt lõi được phép nhận effort VƯỢT
+     * TRẦN (không bị chặn khi xử lý/đóng xung đột quá tải cố ý); xung đột quá tải vẫn
+     * được hệ thống tạo để theo dõi. Nullable — null coi như false; ddl-auto tự thêm cột.
+     */
+    @Column(name = "core_employee")
+    private Boolean coreEmployee;
+
+    /** Tiện ích null-safe: true nếu nhân viên được đánh dấu cốt lõi. */
+    public boolean isCore() {
+        return Boolean.TRUE.equals(coreEmployee);
+    }
+
     @Column(name = "email", length = 254)
     private String email;
 

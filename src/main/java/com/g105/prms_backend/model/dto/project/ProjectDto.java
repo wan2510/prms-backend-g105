@@ -36,6 +36,8 @@ public class ProjectDto {
     private String ownerPmName;
     private LocalDate startDate;
     private LocalDate endDate;
+    /** Thời điểm PM đóng dự án; null = dự án chưa đóng / đã kích hoạt lại. */
+    private OffsetDateTime closedAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
     /**

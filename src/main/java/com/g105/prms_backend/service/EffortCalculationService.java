@@ -263,12 +263,10 @@ public class EffortCalculationService {
                     HttpStatus.BAD_REQUEST);
         }
         if (plannedHours.compareTo(capacity) > 0) {
-            // Nói rõ SỐ NGÀY CÔNG chứ không chỉ số ngày trên lịch: khoảng 08/08–10/08
-            // trông như 3 ngày nhưng thứ 7 và chủ nhật không phải ngày công, chỉ còn 1.
-            // Đây chính là chỗ người dùng hay hiểu nhầm rồi nhập giờ gấp mấy lần sức người.
+            // Lịch làm việc cả tuần nên mọi ngày trong khoảng đều là ngày công.
             throw new AppException(
                     "Khoảng " + from + " → " + to + " chỉ có " + days + " ngày công ("
-                            + workingDays.standardHoursPerDay() + " giờ/ngày, không tính thứ 7 và chủ nhật), "
+                            + workingDays.standardHoursPerDay() + " giờ/ngày, tính cả tuần), "
                             + "tức tối đa " + capacity.stripTrailingZeros().toPlainString()
                             + " giờ là đã 100%. Bạn đang nhập "
                             + plannedHours.stripTrailingZeros().toPlainString() + " giờ, tương đương "
@@ -514,6 +512,19 @@ public class EffortCalculationService {
     /** Mức tải này có bị coi là quá tải không. */
     public boolean isOverAllocated(BigDecimal peakPercent) {
         return peakPercent != null && peakPercent.compareTo(overAllocationThreshold()) > 0;
+    }
+
+    /**
+     * Như trên nhưng có xét "nhân viên cốt lõi": người cốt lõi (HR đánh dấu) được
+     * phép nhận effort VƯỢT TRẦN nên KHÔNG bị coi là quá tải cho mục đích CHẶN xử lý
+     * (vd chặn đóng vụ việc). Lưu ý: xung đột quá tải vẫn được tạo để theo dõi —
+     * chỗ tạo xung đột dùng ngưỡng thường, không gọi hàm này.
+     */
+    public boolean isOverAllocated(com.g105.prms_backend.model.entity.Staff staff, BigDecimal peakPercent) {
+        if (staff != null && staff.isCore()) {
+            return false;
+        }
+        return isOverAllocated(peakPercent);
     }
 
     /**

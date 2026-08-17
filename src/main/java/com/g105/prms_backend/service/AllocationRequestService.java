@@ -331,7 +331,10 @@ public class AllocationRequestService {
         Staff tl = currentUser.getStaff();
         AllocationRequest ar = getActive(id);
         requireAssignedTl(ar, tl);
+        // Chỉ hiển thị ứng viên KHỚP Vị trí / Kỹ năng / Level của yêu cầu — TL không
+        // chọn nhầm người sai vị trí, thiếu kỹ năng hay dưới cấp bậc yêu cầu.
         return staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
+                .filter(s -> isEligible(s, ar))
                 .map(s -> workloadOf(s, ar))
                 .collect(Collectors.toList());
     }
@@ -418,9 +421,62 @@ public class AllocationRequestService {
     }
 
     /**
+     * Ứng viên có KHỚP yêu cầu về Vị trí / Kỹ năng / Level không (dùng để lọc danh
+     * sách ứng viên, không ném lỗi). Quy tắc:
+     *  - Vị trí (job position): phải trùng đúng vị trí yêu cầu (nếu yêu cầu có chỉ định).
+     *  - Kỹ năng: ứng viên phải có TẤT CẢ kỹ năng bắt buộc của yêu cầu.
+     *  - Level: cấp bậc ứng viên phải ĐẠT TỐI THIỂU cấp bậc yêu cầu (sort_order >=).
+     */
+    private boolean isEligible(Staff candidate, AllocationRequest ar) {
+        return eligibilityError(candidate, ar) == null;
+    }
+
+    /** Ném lỗi 400 nếu ứng viên không khớp Vị trí / Kỹ năng / Level yêu cầu. */
+    private void assertEligible(Staff candidate, AllocationRequest ar) {
+        String err = eligibilityError(candidate, ar);
+        if (err != null) {
+            throw new AppException(err, HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    /** Trả về thông báo lỗi ràng buộc đầu tiên gặp phải, hoặc null nếu ứng viên hợp lệ. */
+    private String eligibilityError(Staff candidate, AllocationRequest ar) {
+        // Vị trí: khớp cứng.
+        if (ar.getJobPosition() != null) {
+            Integer need = ar.getJobPosition().getJobPositionId();
+            Integer has = candidate.getJobPosition() != null ? candidate.getJobPosition().getJobPositionId() : null;
+            if (!need.equals(has)) {
+                return candidate.getFullName() + " không đúng vị trí yêu cầu ("
+                        + ar.getJobPosition().getName() + ").";
+            }
+        }
+        // Kỹ năng: phải có đủ mọi kỹ năng bắt buộc.
+        if (ar.getRequiredSkills() != null && !ar.getRequiredSkills().isEmpty()) {
+            Set<Integer> have = candidate.getSkills() == null ? Set.of()
+                    : candidate.getSkills().stream().map(SkillSet::getSkillsetId).collect(Collectors.toSet());
+            List<String> missing = ar.getRequiredSkills().stream()
+                    .filter(rs -> !have.contains(rs.getSkillsetId()))
+                    .map(SkillSet::getName)
+                    .collect(Collectors.toList());
+            if (!missing.isEmpty()) {
+                return candidate.getFullName() + " thiếu kỹ năng bắt buộc: " + String.join(", ", missing) + ".";
+            }
+        }
+        // Level: đạt tối thiểu (sort_order càng cao càng cao cấp).
+        if (ar.getJobLevel() != null) {
+            if (candidate.getJobLevel() == null
+                    || candidate.getJobLevel().getSortOrder() < ar.getJobLevel().getSortOrder()) {
+                return candidate.getFullName() + " chưa đạt cấp bậc tối thiểu yêu cầu ("
+                        + ar.getJobLevel().getName() + ").";
+            }
+        }
+        return null;
+    }
+
+    /**
      * Kiểm tra chung cho cả gửi ứng viên lần đầu (confirm) và đổi ứng viên
-     * (changeCandidate): đúng team, chưa bị gửi cho yêu cầu khác cùng dự án, và
-     * còn đủ công suất trong khoảng thời gian của yêu cầu.
+     * (changeCandidate): đúng team, đúng vị trí/kỹ năng/level, chưa bị gửi cho yêu
+     * cầu khác cùng dự án, và còn đủ công suất trong khoảng thời gian của yêu cầu.
      */
     private Staff resolveCandidate(AllocationRequest ar, Staff tl, Integer candidateStaffId) {
         // Ứng viên phải là nhân sự role STAFF thuộc team TL (loại TL & role khác).
@@ -432,6 +488,9 @@ public class AllocationRequestService {
         }
         Staff candidate = staffRepo.findById(candidateStaffId)
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
+
+        // Ràng buộc CỨNG theo yêu cầu: đúng Vị trí, đủ Kỹ năng, và Level đạt tối thiểu.
+        assertEligible(candidate, ar);
 
         // Chặn double-booking trong CÙNG dự án — nhưng chỉ khi KHOẢNG THỜI GIAN GIAO
         // NHAU. Luật cũ chặn theo trạng thái yêu cầu (REVIEWED/ALLOCATED/FULFILLED)

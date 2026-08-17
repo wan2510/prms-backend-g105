@@ -200,20 +200,22 @@ public class EscalationService {
 
         e.setDirectorDecision(decisionText);
         e.setDecisionAt(OffsetDateTime.now());
-        e.setStatus("DECIDED");
+        // Quyết định của Director là CUỐI CÙNG → đóng luôn hồ sơ escalation, không cần
+        // bước RM thực thi riêng nữa.
+        e.setStatus("CLOSED");
         e.setUpdatedAt(OffsetDateTime.now());
         var saved = escalationRepo.save(e);
 
         // Hội tụ về CÙNG Final Decision model: ghi type Director đã quyết lên conflict
-        // (nguồn DIRECTOR), rồi mở khoá vụ việc (RAISING → ANALYSING) để RM thực thi đúng
-        // hành động đã quyết. RM nhận quyết định → chỉ action khớp type được bật.
+        // (nguồn DIRECTOR). applyFinalDecision đồng thời cập nhật "Nhận định của RM" =
+        // "[Phương án cuối] Director quyết định: <phương án>" để mọi role liên quan thấy.
         Conflict c = saved.getConflictCase();
         conflictService.applyFinalDecision(c, type, "DIRECTOR", currentStaff(), decisionText);
-        if ("RAISING".equals(c.getStatus())) {
-            c.setStatus("ANALYSING");
-            c.setUpdatedAt(OffsetDateTime.now());
-            conflictRepo.save(c);
-        }
+        // Đóng luôn vụ việc xung đột: Director đã chốt phương án cuối. Role liên quan nhận
+        // phương án này trên màn conflict/resolve-ways và tự điều chỉnh cho phù hợp.
+        c.setStatus("CLOSED");
+        c.setUpdatedAt(OffsetDateTime.now());
+        conflictRepo.save(c);
 
         audit("APPROVE", saved, null,
             "{\"directorDecision\":\"" + decisionText.replace("\"", "'") + "\",\"finalDecisionType\":\"" + type + "\"}");
@@ -233,9 +235,10 @@ public class EscalationService {
         conflictService.revaluateOverAllocation(sid);
         Conflict fresh = conflictRepo.findById(c.getConflictCaseId()).orElse(c);
         // KHÔNG giả vờ resolve: xung đột quá tải mà tải vẫn vượt ngưỡng thì chưa cho đóng.
+        // Ngoại lệ: nhân viên cốt lõi được phép vượt trần → không chặn đóng vì lý do quá tải.
         if ("OVER_ALLOCATION".equals(fresh.getConflictType())
                 && !"CLOSED".equals(fresh.getStatus())
-                && effortCalc.isOverAllocated(effortCalc.peakForConflictFromToday(sid))) {
+                && effortCalc.isOverAllocated(fresh.getStaff(), effortCalc.peakForConflictFromToday(sid))) {
             throw new AppException(
                 "Tải vẫn vượt ngưỡng trên ít nhất một ngày làm việc — hãy thực thi phương án đã chốt "
                     + "(sửa phân bổ / thay người) cho tới khi hết quá tải trước khi đóng vụ việc.",

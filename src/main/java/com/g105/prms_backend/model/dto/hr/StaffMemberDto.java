@@ -54,6 +54,10 @@ public class StaffMemberDto {
     private List<String> skillNames;
 
     private String contractType;
+
+    /** "Nhân viên cốt lõi" (HR đánh dấu) — được phép nhận effort vượt trần. */
+    private Boolean coreEmployee;
+
     /** Ngày vào làm (activeFrom trong hồ sơ). */
     private LocalDate startDate;
     /** Ngày kết thúc làm việc (activeTo); null nghĩa là còn làm việc, chưa ấn định ngày nghỉ. */

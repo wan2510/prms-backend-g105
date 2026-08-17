@@ -1,5 +1,4 @@
 package com.g105.prms_backend.model.dto.escalation;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -17,8 +16,11 @@ import lombok.Data;
 public class CreateEscalationRequest {
     /** Vụ xung đột gốc cần đẩy lên; bắt buộc vì escalation case luôn gắn với một conflict case. */
     @NotNull Long conflictCaseId;
-    /** Phương án RM khuyến nghị Director chọn — bắt buộc để Director có căn cứ quyết định nhanh. */
-    @NotBlank String recommendedOption;
-    /** Tổng kết phân tích của RM (tình trạng tải, các dự án liên quan, lý do không tự giải quyết được). */
-    @NotBlank String finalAnalysis;
+    /**
+     * Phương án RM khuyến nghị — nay KHÔNG bắt buộc: RM chỉ cần trình vụ việc lên để
+     * Director trực tiếp tham gia bỏ phiếu / tạo phương án và tự chốt quyết định cuối.
+     */
+    String recommendedOption;
+    /** Tổng kết phân tích của RM — cũng không bắt buộc nữa (có thể để trống). */
+    String finalAnalysis;
 }

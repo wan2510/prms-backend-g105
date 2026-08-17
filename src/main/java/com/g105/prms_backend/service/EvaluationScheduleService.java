@@ -170,41 +170,21 @@ public class EvaluationScheduleService {
                     HttpStatus.CONFLICT);
         }
 
-        String old = s.getStatus();
-        boolean accept = "ACCEPT".equalsIgnoreCase(req.getDecision());
-        s.setStatus(accept ? HrStatus.SCHEDULE_ACCEPTED : HrStatus.SCHEDULE_DECLINED);
-        if (!accept) {
-            s.setDeclineReason(req.getReason());
+        // Nhân viên BẮT BUỘC tuân thủ lịch đánh giá do Team Lead đặt (theo nguyên tắc
+        // cấp trên yêu cầu — cấp dưới phải thực hiện). Không còn cho phép từ chối lịch;
+        // chỉ Team Lead mới được thu hồi / đổi lịch (withdraw + đặt lịch mới).
+        if (!"ACCEPT".equalsIgnoreCase(req.getDecision())) {
+            throw new AppException(
+                    "Nhân viên bắt buộc tuân thủ lịch đánh giá do Team Lead đặt; không thể từ chối. "
+                            + "Nếu cần đổi lịch, hãy trao đổi để Team Lead cập nhật lại.",
+                    HttpStatus.BAD_REQUEST);
         }
+
+        String old = s.getStatus();
+        s.setStatus(HrStatus.SCHEDULE_ACCEPTED);
         s.setRespondedAt(OffsetDateTime.now());
         s.setUpdatedAt(OffsetDateTime.now());
         scheduleRepo.save(s);
-
-        if (!accept && s.getSkillRequest() != null
-                && HrStatus.is(s.getSkillRequest().getStatus(), HrStatus.SKILL_REQ_SCHEDULED)) {
-            SkillUpdateRequest linked = s.getSkillRequest();
-            // Đếm SAU khi đã lưu lịch vừa DECLINED ở trên nên lần từ chối này được tính.
-            long declines = scheduleRepo.findAll().stream()
-                    .filter(sc -> !sc.isDeleted()
-                            && sc.getSkillRequest() != null
-                            && Objects.equals(sc.getSkillRequest().getSkillRequestId(),
-                                    linked.getSkillRequestId())
-                            && HrStatus.is(sc.getStatus(), HrStatus.SCHEDULE_DECLINED))
-                    .count();
-
-            if (declines >= MAX_DECLINES_PER_REQUEST) {
-                // Quá ngưỡng: đóng hẳn yêu cầu thay vì trả về hàng đợi cho TL lập lịch lại.
-                linked.setStatus(HrStatus.SKILL_REQ_CANCELLED);
-                audit.log(currentUser.getAccount(), "SkillUpdateRequest",
-                        linked.getSkillRequestId(), "AUTO_CANCEL",
-                        "{\"declines\":" + declines + "}",
-                        "{\"status\":\"" + HrStatus.SKILL_REQ_CANCELLED + "\"}");
-            } else {
-                linked.setStatus(HrStatus.SKILL_REQ_PENDING);
-            }
-            linked.setUpdatedAt(OffsetDateTime.now());
-            requestRepo.save(linked);
-        }
 
         audit.log(currentUser.getAccount(), "EvaluationSchedule", id, "RESPOND",
                 "{\"status\":\"" + old + "\"}", "{\"status\":\"" + s.getStatus() + "\"}");

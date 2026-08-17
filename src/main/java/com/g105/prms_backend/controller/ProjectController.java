@@ -58,4 +58,16 @@ public class ProjectController {
         svc.delete(id);
         return ResponseEntity.noContent().build();
     }
+
+    /** PM tự đóng dự án (đặt FULFILLED + ghi thời điểm đóng). */
+    @PostMapping("/{id}/close")
+    public ProjectDto close(@PathVariable Long id) {
+        return svc.closeProject(id);
+    }
+
+    /** PM kích hoạt lại dự án đã đóng (về ACTIVE, xoá thời điểm đóng). */
+    @PostMapping("/{id}/reactivate")
+    public ProjectDto reactivate(@PathVariable Long id) {
+        return svc.reactivateProject(id);
+    }
 }

@@ -79,6 +79,9 @@ public class CreateStaffRequest {
     @NotBlank(message = "Loại hợp đồng là bắt buộc")
     private String contractType;
 
+    /** "Nhân viên cốt lõi" (tuỳ chọn) — HR đánh dấu để cho phép nhận effort vượt trần. */
+    private Boolean coreEmployee;
+
     /**
      * UC-01: required, cannot be later than today.
      * Đây là ngày bắt đầu làm việc thực tế (lưu vào activeFrom) nên không cho phép
