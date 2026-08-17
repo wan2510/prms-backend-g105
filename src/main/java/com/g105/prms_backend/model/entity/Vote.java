@@ -50,7 +50,7 @@ public class Vote {
     /** Xung đột chứa phương án được bầu; lưu dư để đếm phiếu theo conflict cho nhanh. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conflict_id", nullable = false)
-    private ConflictCase conflictCase;
+    private Conflict conflictCase;
 
     /** SCR-36 — phương án được bầu. Nullable ở DB để ddl-auto thêm cột an toàn;
      *  service luôn set. */
@@ -66,7 +66,7 @@ public class Vote {
     /** Người bỏ phiếu (RM, PM hoặc TL liên quan tới xung đột). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "voter_staff_id", nullable = false)
-    private StaffMember voterStaff;
+    private Staff voterStaff;
 
     /** APPROVE | REJECT (SCR-36 Vote mode); lưu xuống DB thành AGREE | DISAGREE | ABSTAIN. */
     @Column(name = "decision", nullable = false, length = 30)

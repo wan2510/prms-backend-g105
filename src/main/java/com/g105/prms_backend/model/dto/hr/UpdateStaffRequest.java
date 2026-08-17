@@ -67,6 +67,9 @@ public class UpdateStaffRequest {
     @NotBlank(message = "Loại hợp đồng là bắt buộc")
     private String contractType;
 
+    /** "Nhân viên cốt lõi" (tuỳ chọn) — HR đánh dấu để cho phép nhận effort vượt trần. */
+    private Boolean coreEmployee;
+
     /** Ngày vào làm thực tế (activeFrom) nên không được ở tương lai. */
     @NotNull(message = "Ngày bắt đầu là bắt buộc")
     @PastOrPresent(message = "Ngày bắt đầu không được sau ngày hôm nay")

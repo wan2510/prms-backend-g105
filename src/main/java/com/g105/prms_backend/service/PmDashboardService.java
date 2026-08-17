@@ -13,8 +13,8 @@ import com.g105.prms_backend.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
- * SCR-23 — Project Manager dashboard. Số liệu tính live từ Project/Assignment/
- * ConflictCase, KHÔNG hardcode.
+ * SCR-23 — Project Manager dashboard. Số liệu tính live từ Project/Allocation/
+ * Conflict, KHÔNG hardcode.
  */
 @Service
 @RequiredArgsConstructor

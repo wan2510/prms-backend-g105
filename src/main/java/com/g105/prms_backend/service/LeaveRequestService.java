@@ -16,7 +16,7 @@ import com.g105.prms_backend.model.dto.leave.LeaveDecisionRequest;
 import com.g105.prms_backend.model.dto.leave.LeaveDecisionResponse;
 import com.g105.prms_backend.model.dto.leave.LeaveRequestDto;
 import com.g105.prms_backend.model.entity.LeaveRequest;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.LeaveRequestRepository;
 import com.g105.prms_backend.util.HrStatus;
@@ -64,7 +64,7 @@ public class LeaveRequestService {
 
     /**  Staff: own requests only. */
     public List<LeaveRequestDto> listMine(String status, LocalDate from, LocalDate to) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         return applyFilters(leaveRepo.findByStaff(me.getStaffId()), status, from, to);
     }
 
@@ -75,14 +75,14 @@ public class LeaveRequestService {
 
     /**  TL: đơn của nhân viên trong team mình phụ trách — TL là người duyệt. */
     public List<LeaveRequestDto> listForTeamLead(String status, LocalDate from, LocalDate to) {
-        StaffMember tl = currentUser.getStaff();
+        Staff tl = currentUser.getStaff();
         return applyFilters(leaveRepo.findByTeamLead(tl.getStaffId()), status, from, to);
     }
 
     /**  Staff creates a leave request (status PENDING). */
     @Transactional
     public LeaveRequestDto create(CreateLeaveRequestRequest req) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
 
         // end date on or after start date
         if (req.getEndDate().isBefore(req.getStartDate())) {
@@ -120,7 +120,7 @@ public class LeaveRequestService {
      */
     @Transactional
     public LeaveRequestDto update(Long id, CreateLeaveRequestRequest req) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         LeaveRequest l = getActive(id);
 
         if (!Objects.equals(l.getStaff().getStaffId(), me.getStaffId())) {
@@ -161,7 +161,7 @@ public class LeaveRequestService {
     /**  Staff cancels an own request that is still PENDING. */
     @Transactional
     public LeaveRequestDto cancel(Long id) {
-        StaffMember me = currentUser.getStaff();
+        Staff me = currentUser.getStaff();
         LeaveRequest l = getActive(id);
         if (!Objects.equals(l.getStaff().getStaffId(), me.getStaffId())) {
             throw new AppException("Bạn chỉ có thể huỷ yêu cầu của chính mình",
@@ -286,8 +286,8 @@ public class LeaveRequestService {
 
     /** TL chỉ được quyết đơn của nhân viên thuộc team mình phụ trách. */
     private void requireLeadsTeamOf(LeaveRequest l) {
-        StaffMember tl = currentUser.getStaff();
-        StaffMember staff = l.getStaff();
+        Staff tl = currentUser.getStaff();
+        Staff staff = l.getStaff();
         boolean leads = staff.getTeam() != null
                 && staff.getTeam().getTeamLead() != null
                 && Objects.equals(staff.getTeam().getTeamLead().getStaffId(), tl.getStaffId());

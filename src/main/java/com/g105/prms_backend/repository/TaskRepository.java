@@ -31,8 +31,9 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
      * [from, to] — đầu vào để tính mức tải theo ngày.
      *
      * <p>Chỉ lấy task có đủ giờ kế hoạch và khoảng ngày, vì thiếu một trong ba thứ
-     * đó thì không tính ra được effort. Loại FULFILLED (đã duyệt xong) và CANCELLED
-     * vì công việc đã kết thúc; SUBMITTED vẫn tính vì PM có thể trả lại để làm tiếp.
+     * đó thì không tính ra được effort. Danh sách trạng thái còn hiệu lực do
+     * EffortCalculationService.ACTIVE_TASK_STATUSES quyết định và truyền vào — quy tắc
+     * nghiệp vụ thuộc về service, repository chỉ nhận tham số và truy vấn.
      *
      * <p>Điều kiện giao nhau viết theo dạng startDate &lt;= to AND dueDate &gt;= from
      * để tận dụng được chỉ mục, thay vì gọi hàm ngày trên từng dòng.
@@ -41,9 +42,26 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             + "AND t.deleted = false "
             + "AND t.plannedHours IS NOT NULL "
             + "AND t.startDate IS NOT NULL AND t.dueDate IS NOT NULL "
-            + "AND UPPER(t.status) NOT IN ('FULFILLED', 'CANCELLED') "
+            + "AND UPPER(t.status) IN :activeStatuses "
             + "AND t.startDate <= :to AND t.dueDate >= :from")
     List<Task> findPlannedWorkByStaff(@Param("staffId") Integer staffId,
                                       @Param("from") LocalDate from,
-                                      @Param("to") LocalDate to);
+                                      @Param("to") LocalDate to,
+                                      @Param("activeStatuses") java.util.Collection<String> activeStatuses);
+
+    /**
+     * Cùng điều kiện như trên nhưng cho NHIỀU nhân sự trong một truy vấn — dùng khi
+     * dựng danh sách (kho nguồn lực, bảng điều khiển) để tránh mỗi người một lần
+     * đi lại CSDL.
+     */
+    @Query("SELECT t FROM Task t WHERE t.assignedStaff.staffId IN :staffIds "
+            + "AND t.deleted = false "
+            + "AND t.plannedHours IS NOT NULL "
+            + "AND t.startDate IS NOT NULL AND t.dueDate IS NOT NULL "
+            + "AND UPPER(t.status) IN :activeStatuses "
+            + "AND t.startDate <= :to AND t.dueDate >= :from")
+    List<Task> findPlannedWorkByStaffIds(@Param("staffIds") java.util.Collection<Integer> staffIds,
+                                         @Param("from") LocalDate from,
+                                         @Param("to") LocalDate to,
+                                         @Param("activeStatuses") java.util.Collection<String> activeStatuses);
 }

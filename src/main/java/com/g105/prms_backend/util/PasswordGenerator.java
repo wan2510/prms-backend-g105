@@ -10,6 +10,14 @@ public final class PasswordGenerator {
     private static final String DIGIT = "23456789";
     private static final String SPECIAL = "!@#$%&*";
 
+    /**
+     * Mật khẩu MẶC ĐỊNH cấp cho tài khoản do HR tạo (thêm tay hoặc import Excel).
+     * Theo yêu cầu vận hành: dùng một mật khẩu cố định dễ bàn giao, nhân viên tự
+     * đổi lại sau lần đăng nhập đầu. {@link #generate()} vẫn giữ nguyên cho các
+     * luồng khác (vd reset mật khẩu) cần chuỗi ngẫu nhiên.
+     */
+    public static final String DEFAULT_PASSWORD = "123456";
+
     private PasswordGenerator() {
     }
 

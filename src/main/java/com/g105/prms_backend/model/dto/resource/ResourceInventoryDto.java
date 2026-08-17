@@ -25,7 +25,7 @@ public class ResourceInventoryDto {
     private Integer id;
     private String name;
     private String email;
-    /** Thực chất là tên Team của nhân sự; nếu chưa gán team thì trả "Chưa gán Team". */
+    /** Thực chất là tên Department của nhân sự; nếu chưa gán team thì trả "Chưa gán Department". */
     private String department;
     /** Vị trí công việc — hiện service chưa điền giá trị nào, FE nhận về null. */
     private String position;
@@ -47,4 +47,12 @@ public class ResourceInventoryDto {
      * thì không nhận phân bổ mới được.
      */
     private String status; // "available", "allocated", "over", "on_leave"
+
+    /**
+     * Phần công suất còn trống so với trần, do backend tính sẵn
+     * ({@code 100 - đỉnh tải}, không âm). Có mặt ở đây để giao diện chỉ việc hiển
+     * thị — mọi phép tính công suất đều thuộc về EffortCalculationService.
+     */
+    private int remainingPercent;
+
 }

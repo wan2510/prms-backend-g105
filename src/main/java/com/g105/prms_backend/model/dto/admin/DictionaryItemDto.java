@@ -5,7 +5,7 @@ import java.time.OffsetDateTime;
 
 /**
  * Một mục danh mục dùng chung (BE → FE) cho TẤT CẢ các bảng danh mục:
- * Job Position, Job Level, Skillset, Project Type, Report Type.
+ * Job Position, Job Level, SkillSet, Project Type, Report Type.
  *
  * <p>Dùng ở hai bước khác nhau: ADMIN xem/sửa danh mục trong màn hình quản trị,
  * và các vai trò nghiệp vụ (PM, TL, HR, RM...) đọc danh mục để đổ dữ liệu vào

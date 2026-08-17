@@ -21,12 +21,16 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/assignments")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('RESOURCE_MANAGER')") // Chỉ có Resource Manager mới có quyền can thiệp cấu trúc phân công này
 public class AssignmentController {
 
     private final AssignmentService assignmentService;
 
+    /**
+     * BF-05 (step 6): PM chia/điều chỉnh phân bổ thành các đoạn; RM cũng được phép.
+     * (Trước đây khoá RM-only ở cấp class — mở cho PM đúng luồng docs.)
+     */
     @PatchMapping("/{assignmentId}")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER')")
     public ResponseEntity<Void> updateAssignment(
             @PathVariable Long assignmentId,
             @Valid @RequestBody UpdateAssignmentRequest req) {
@@ -34,7 +38,11 @@ public class AssignmentController {
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * BF-05 (step 6): TL đề xuất thay nhân sự khác; RM cũng được phép.
+     */
     @PostMapping("/{assignmentId}/substitute")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','TEAM_LEAD')")
     public ResponseEntity<Void> substituteAssignment(
             @PathVariable Long assignmentId,
             @Valid @RequestBody SubstituteAssignmentRequest req) {

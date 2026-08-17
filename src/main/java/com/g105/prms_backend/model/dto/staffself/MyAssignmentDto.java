@@ -36,4 +36,14 @@ public class MyAssignmentDto {
     LocalDate endDate;
     /** Vòng đời phân công: mới đề xuất -> được xác nhận -> đang chạy -> kết thúc, hoặc bị hủy. */
     String status;  // Proposed | Confirmed | Active | Completed | Cancelled
+
+    /**
+     * Đỉnh tải theo ngày của CHÍNH người đang đăng nhập trong cửa sổ sắp tới — giống
+     * nhau ở mọi dòng vì đây là con số của con người chứ không phải của từng phân công.
+     *
+     * <p>Có mặt ở đây để màn hình workload lấy được tổng tải mà không phải tự cộng
+     * dồn các dòng (phép cộng đó cho ra số không theo ngày và sai), đồng thời không
+     * phải gọi sang endpoint bảng điều khiển vốn chỉ mở cho role STAFF.
+     */
+    Integer staffPeakUtilizationPercent;
 }

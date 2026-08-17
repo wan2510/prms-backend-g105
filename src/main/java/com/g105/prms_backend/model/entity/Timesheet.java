@@ -15,7 +15,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -32,7 +31,7 @@ import lombok.Setter;
  * không có bước nháp. Chỉ dòng đang SUBMITTED mới được sửa hoặc duyệt; đã
  * APPROVED hay REJECTED thì coi như chốt.
  *
- * <p>Phân biệt với {@link Assignment}: allocation là cam kết kế hoạch (dự kiến
+ * <p>Phân biệt với {@link Allocation}: allocation là cam kết kế hoạch (dự kiến
  * dành bao nhiêu phần trăm công suất), còn timesheet là số giờ thực tế đã bỏ
  * ra — đối chiếu hai bên cho biết kế hoạch có sát thực tế hay không.
  */
@@ -52,7 +51,7 @@ public class Timesheet {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "staff_id", nullable = false)
-    private StaffMember staff;
+    private Staff staff;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "project_id", nullable = false)
@@ -79,7 +78,7 @@ public class Timesheet {
     /** TL của team hoặc PM của dự án đã duyệt/từ chối dòng chấm công này. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by_id")
-    private StaffMember reviewedBy;
+    private Staff reviewedBy;
 
     @Column(name = "reviewed_at")
     private OffsetDateTime reviewedAt;

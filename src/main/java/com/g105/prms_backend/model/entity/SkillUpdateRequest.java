@@ -60,12 +60,12 @@ public class SkillUpdateRequest {
     /** Requesting staff member (UC-05 BR-01: max one PENDING per skill). */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "staff_id", nullable = false)
-    private StaffMember staff;
+    private Staff staff;
 
     /** Skill the request refers to; must be an active dictionary entry. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "skill_id", nullable = false)
-    private Skillset skillset;
+    private SkillSet skillset;
 
     /** Target proficiency/job level requested — BẮT BUỘC (khớp DB target_level_id NOT NULL). */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -100,7 +100,7 @@ public class SkillUpdateRequest {
     /** TL đã chấm; là teamlead của team mà nhân viên thuộc về. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assessed_by_tl_id")
-    private StaffMember assessedBy;
+    private Staff assessedBy;
 
     /**
      * Thời điểm TL ghi kết quả. Ngoài vai trò mốc thời gian, cột này còn là
@@ -119,7 +119,7 @@ public class SkillUpdateRequest {
     /** HR ra quyết định cuối cùng — chỉ HR mới được cập nhật kỹ năng vào hồ sơ nhân viên. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "decided_by_id")
-    private StaffMember decidedBy;
+    private Staff decidedBy;
 
     @Column(name = "decided_at")
     private OffsetDateTime decidedAt;

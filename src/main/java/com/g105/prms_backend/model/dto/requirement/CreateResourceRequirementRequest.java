@@ -69,8 +69,8 @@ public class CreateResourceRequirementRequest {
     private String priority; // HIGH, MEDIUM, LOW
 
     /** Phải có ít nhất một kỹ năng: HR cần biết tuyển người biết gì thì mới lọc được hồ sơ.
-     *  Tên kỹ năng được đối chiếu với từ điển Skillset đang active, sai tên sẽ bị từ chối.
-     *  UC-49 BR-01: at least one required Skillset (matched by name). */
+     *  Tên kỹ năng được đối chiếu với từ điển SkillSet đang active, sai tên sẽ bị từ chối.
+     *  UC-49 BR-01: at least one required SkillSet (matched by name). */
     @NotEmpty(message = "Chọn ít nhất một kỹ năng yêu cầu")
     private List<SkillRequestDto> skills;
 
@@ -87,12 +87,12 @@ public class CreateResourceRequirementRequest {
 
     /**
      * Một dòng kỹ năng yêu cầu trong biểu mẫu. Giữ nguyên hình dạng FE đang gửi;
-     * ở tầng service chỉ {@code skillName} được dùng để tra từ điển Skillset,
+     * ở tầng service chỉ {@code skillName} được dùng để tra từ điển SkillSet,
      * còn {@code level}/{@code quantity} mang tính mô tả cho HR đọc.
      */
     @Data
     public static class SkillRequestDto {
-        /** Bắt buộc và phải khớp tên một Skillset đang active, nếu không sẽ báo lỗi 404. */
+        /** Bắt buộc và phải khớp tên một SkillSet đang active, nếu không sẽ báo lỗi 404. */
         @NotBlank(message = "Tên kỹ năng là bắt buộc")
         private String skillName;
         private String level;

@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * SCR-29 / UC-21 — Milestone row.
+ * SCR-29 / UC-21 — ProjectMilestone row.
  *
  * <p>DTO đầu ra mô tả một cột mốc trong kế hoạch dự án. Backend gửi cho client
  * ở bước xem danh sách planning ({@code GET /api/pm/planning/milestones}) — PM

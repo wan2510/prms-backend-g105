@@ -5,8 +5,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.exception.AppException;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.UserAccountRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -17,7 +17,7 @@ public class CurrentUserService {
 
     private final UserAccountRepository userRepo;
 
-    public UserAccount getAccount() {
+    public Account getAccount() {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth.getName() == null) {
             throw new AppException("Chưa đăng nhập", HttpStatus.UNAUTHORIZED);
@@ -33,8 +33,8 @@ public class CurrentUserService {
                 .anyMatch(a -> ("ROLE_" + role).equals(a.getAuthority()));
     }
 
-    public StaffMember getStaff() {
-        StaffMember staff = getAccount().getStaff();
+    public Staff getStaff() {
+        Staff staff = getAccount().getStaff();
         if (staff == null) {
             throw new AppException("Tài khoản hiện tại không gắn với hồ sơ nhân viên nào",
                     HttpStatus.FORBIDDEN);

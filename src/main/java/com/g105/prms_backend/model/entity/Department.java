@@ -2,11 +2,24 @@ package com.g105.prms_backend.model.entity;
 
 import java.time.OffsetDateTime;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 /**
- * Team (phòng ban) — nhóm nhân sự do một TEAM_LEAD phụ trách. Map bảng
+ * Department (phòng ban) — nhóm nhân sự do một TEAM_LEAD phụ trách. Map bảng
  * `department`, nên trong code cùng một khái niệm khi thì gọi là team khi thì
  * gọi là department.
  *
@@ -24,7 +37,7 @@ import lombok.*;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Team {
+public class Department {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "department_id")
@@ -41,7 +54,21 @@ public class Team {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "leader_staff_id")
-    private StaffMember teamLead;
+    private Staff teamLead;
+
+    /**
+     * Vị trí công việc mà phòng ban này phụ trách (bảng `job_position`). Là căn cứ
+     * để hệ thống TỰ ĐỊNH TUYẾN một yêu cầu nguồn lực: PM chỉ chọn Vị trí/Cấp bậc,
+     * hệ thống tìm phòng ban có {@code jobPosition} khớp rồi đưa yêu cầu về đúng
+     * {@link #teamLead} của phòng ban đó — PM không còn chỉ định TL bằng tay.
+     *
+     * <p>Khớp giả định "mỗi thành viên trong một team có cùng vị trí" (team đồng
+     * nhất theo nghề). Nullable để dữ liệu cũ (team chưa gán vị trí) không hỏng;
+     * team chưa gán sẽ không nhận được yêu cầu định tuyến theo vị trí.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "job_position_id")
+    private JobPosition jobPosition;
 
     @Column(name = "description", length = 500)
     private String description;

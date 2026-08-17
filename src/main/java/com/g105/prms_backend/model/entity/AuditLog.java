@@ -51,7 +51,7 @@ public class AuditLog {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "actor_account_id")
-    private UserAccount actorAccount;
+    private Account actorAccount;
 
     /** Tên entity bị tác động, ví dụ "HiringRequest", "Report", "SystemConfig". */
     @Column(name = "entity_name", nullable = false, length = 100)

@@ -25,7 +25,7 @@ public class ResourceDetailDto {
     private Integer id;
     private String name;
     private String email;
-    /** Tên Team của nhân sự; "Chưa gán" khi chưa thuộc team nào. */
+    /** Tên Department của nhân sự; "Chưa gán" khi chưa thuộc team nào. */
     private String department;
     /** Vị trí công việc — service chưa điền, luôn null ở màn hình chi tiết. */
     private String position;
@@ -33,6 +33,12 @@ public class ResourceDetailDto {
     private String level;
     /** Tổng % phân bổ cộng dồn của các assignment còn hiệu lực; có thể > 100 khi quá tải. */
     private int allocationPercent;
+    /**
+     * Phần công suất còn trống so với trần, do backend tính sẵn
+     * ({@code 100 - đỉnh tải}, không âm). Giao diện chỉ hiển thị, không tự trừ.
+     */
+    private int remainingPercent;
+
     /**
      * Trạng thái suy ra từ allocationPercent: "over" (> 100%), "allocated"
      * (> 0%), "available" (chưa phân bổ). Khác với danh sách tồn kho, chi tiết

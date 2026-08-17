@@ -22,7 +22,7 @@ import lombok.Setter;
 /**
  * Tài khoản đăng nhập. Map bảng `account`.
  *
- * <p>Tách bạch với {@link StaffMember}: hồ sơ nhân sự mô tả con người, còn
+ * <p>Tách bạch với {@link Staff}: hồ sơ nhân sự mô tả con người, còn
  * bản ghi này mô tả danh tính đăng nhập và quyền hạn. Quan hệ một-một qua cột
  * staff_id (unique) — mỗi nhân viên có tối đa một tài khoản. Quan hệ tới
  * {@link Role} quyết định người dùng thấy và làm được gì trong hệ thống.
@@ -43,7 +43,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class UserAccount {
+public class Account {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "account_id")
@@ -55,7 +55,7 @@ public class UserAccount {
      */
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "staff_id", unique = true)
-    private StaffMember staff;
+    private Staff staff;
 
     /**
      * Vai trò duy nhất của tài khoản — hệ thống không hỗ trợ một người kiêm

@@ -44,7 +44,7 @@ public class AllocationController {
         return ResponseEntity.ok(svc.getProjectLookup());
     }
 
-    // NOTE (SCR-13/17): RM KHÔNG tự tạo/sửa/xoá allocation. Assignment chỉ sinh
+    // NOTE (SCR-13/17): RM KHÔNG tự tạo/sửa/xoá allocation. Allocation chỉ sinh
     // qua luồng PM → TL (SCR-47/48 – AllocationRequest). Các endpoint mutation
     // POST/PUT/DELETE /api/allocations đã được gỡ bỏ theo đúng phân quyền FDS.
 }

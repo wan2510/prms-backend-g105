@@ -17,7 +17,7 @@ import com.g105.prms_backend.model.dto.timesheet.TimesheetDecisionRequest;
 import com.g105.prms_backend.model.dto.timesheet.TimesheetDto;
 import com.g105.prms_backend.model.dto.timesheet.TimesheetProjectOptionDto;
 import com.g105.prms_backend.model.entity.Project;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Timesheet;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
@@ -64,18 +64,33 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetDto create(CreateTimesheetRequest req) {
-        StaffMember staff = currentUser.getStaff();
+        Staff staff = currentUser.getStaff();
 
         Project project = projectRepo.findById(req.getProjectId())
                 .orElseThrow(() -> new AppException("Không tìm thấy dự án", HttpStatus.NOT_FOUND));
 
-        // Chỉ được ghi cho dự án mình có assignment
-        boolean assigned = assignmentRepo.findAllByStaffOrderByStartDateDesc(staff.getStaffId()).stream()
-                .anyMatch(a -> a.getProject() != null
-                        && req.getProjectId().equals(a.getProject().getProjectId()));
-        if (!assigned) {
+        // BF-07: chỉ ghi cho dự án mình CÓ phân công (nếu không → reject, exception path).
+        var myAllocs = assignmentRepo.findAllByStaffOrderByStartDateDesc(staff.getStaffId()).stream()
+                .filter(a -> a.getProject() != null
+                        && req.getProjectId().equals(a.getProject().getProjectId()))
+                .toList();
+        if (myAllocs.isEmpty()) {
             throw new AppException("Bạn chưa được phân công vào dự án này nên không thể ghi timesheet.",
                     HttpStatus.FORBIDDEN);
+        }
+
+        // BF-07 exception path: ngày công phải NẰM TRONG khoảng thời gian của một phân
+        // bổ vào dự án đó — không cho chấm công ngoài timeline (trước ngày bắt đầu hay
+        // sau ngày kết thúc phân bổ).
+        boolean withinTimeline = myAllocs.stream().anyMatch(a ->
+                a.getStartDate() != null && a.getEndDate() != null
+                        && !req.getWorkDate().isBefore(a.getStartDate())
+                        && !req.getWorkDate().isAfter(a.getEndDate()));
+        if (!withinTimeline) {
+            throw new AppException(
+                    "Ngày " + req.getWorkDate() + " nằm ngoài thời gian bạn được phân công vào dự án này. "
+                            + "Chỉ chấm công trong khoảng thời gian của phân bổ.",
+                    HttpStatus.BAD_REQUEST);
         }
 
         // GBR: 1 bản ghi / staff / project / ngày
@@ -113,6 +128,32 @@ public class TimesheetService {
         timesheetRepo.save(ts);
     }
 
+    /**
+     * BF-07 (step 14): Staff SỬA & NỘP LẠI một timesheet đã bị TỪ CHỐI.
+     * Cập nhật số giờ / ghi chú rồi đưa về SUBMITTED để TL/PM duyệt lại; xoá dấu
+     * từ chối & người duyệt cũ. Chỉ chủ sở hữu và chỉ bản REJECTED mới sửa được.
+     */
+    @Transactional
+    public TimesheetDto resubmit(Long id, CreateTimesheetRequest req) {
+        Integer me = currentUser.getStaff().getStaffId();
+        Timesheet ts = timesheetRepo.findById(id)
+                .filter(t -> !t.isDeleted())
+                .orElseThrow(() -> new AppException("Không tìm thấy timesheet", HttpStatus.NOT_FOUND));
+        if (ts.getStaff() == null || !me.equals(ts.getStaff().getStaffId())) {
+            throw new AppException("Chỉ được sửa timesheet của chính mình", HttpStatus.FORBIDDEN);
+        }
+        if (!"REJECTED".equals(ts.getStatus())) {
+            throw new AppException("Chỉ sửa & nộp lại được timesheet đã bị từ chối", HttpStatus.CONFLICT);
+        }
+        if (req.getLoggedHours() != null) ts.setLoggedHours(req.getLoggedHours());
+        ts.setNote(req.getNote());
+        ts.setStatus("SUBMITTED");
+        ts.setRejectReason(null);
+        ts.setReviewedBy(null);
+        ts.setReviewedAt(null);
+        return toDto(timesheetRepo.save(ts));
+    }
+
     // ── Reviewer (TL / PM) ──────────────────────────────────────────────
 
     public List<TimesheetDto> listForReview(String scope, String status) {
@@ -128,7 +169,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetDto decide(Long id, String scope, TimesheetDecisionRequest req) {
-        StaffMember reviewer = currentUser.getStaff();
+        Staff reviewer = currentUser.getStaff();
         Timesheet ts = timesheetRepo.findById(id)
                 .filter(t -> !t.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy timesheet", HttpStatus.NOT_FOUND));

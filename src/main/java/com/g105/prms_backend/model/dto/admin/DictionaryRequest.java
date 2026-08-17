@@ -5,10 +5,10 @@ import lombok.Data;
 
 /**
  * Payload ADMIN gửi lên khi thêm mới hoặc sửa một mục danh mục dùng chung
- * (Job Position, Job Level, Skillset, Project Type, Report Type).
+ * (Job Position, Job Level, SkillSet, Project Type, Report Type).
  *
  * <p>Dùng ở bước cấu hình dữ liệu nền, trước khi các luồng nghiệp vụ chạy:
- * chưa có Job Position / Job Level / Skillset thì PM không tạo được yêu cầu
+ * chưa có Job Position / Job Level / SkillSet thì PM không tạo được yêu cầu
  * nguồn lực, HR không khai báo được hồ sơ nhân sự.</p>
  *
  * <p>Endpoint: {@code POST}/{@code PUT} trên

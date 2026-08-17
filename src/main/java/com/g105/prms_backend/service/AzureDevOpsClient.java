@@ -286,6 +286,35 @@ public class AzureDevOpsClient {
         return toDto(res);
     }
 
+    /**
+     * Gán người phụ trách work item bên Azure theo EMAIL (System.AssignedTo).
+     *
+     * <p>Vì sao tách riêng khỏi {@link #updateWorkItem}: đây là hệ quả của một
+     * quyết định RIÊNG (RM vừa nhận ứng viên cho một allocation gắn task), không
+     * phải một lần sửa title/state thông thường — tách hàm để chỗ gọi (RM nhận
+     * ứng viên) đọc rõ ý định, và để không phải sửa chữ ký {@link #updateWorkItem}
+     * đang được gọi ở nhiều nơi khác.
+     *
+     * <p>Azure nhận AssignedTo qua email/UPN dạng chuỗi tự do — Azure tự đối
+     * chiếu với thành viên trong organization. Nếu email không khớp thành viên
+     * nào bên Azure, Azure trả lỗi patch chứ PRMS không tự dò/suy đoán; lỗi đó
+     * được bọc lại thành cảnh báo (xem AllocationRequestService.acceptCandidate)
+     * để KHÔNG chặn việc nhận ứng viên chỉ vì đồng bộ Azure thất bại — allocation
+     * trong PRMS là nguồn sự thật, Azure chỉ là bản phản chiếu.
+     */
+    public AzureWorkItemDto assignWorkItem(long workItemId, String assigneeEmail) {
+        requireConfigured();
+        if (assigneeEmail == null || assigneeEmail.isBlank()) {
+            throw new AppException("Cần email của nhân sự để gán trên Azure DevOps", HttpStatus.BAD_REQUEST);
+        }
+        ArrayNode patch = mapper.createArrayNode();
+        patch.add(field("add", "/fields/System.AssignedTo", assigneeEmail.trim()));
+        JsonNode res = send("PATCH",
+                baseUrl() + "/_apis/wit/workitems/" + workItemId + "?api-version=" + effectiveApiVersion(),
+                "application/json-patch+json", patch.toString());
+        return toDto(res);
+    }
+
     // ── EXT: tạo PROJECT mới trên Azure (bất đồng bộ) ───────────────────
 
     /**

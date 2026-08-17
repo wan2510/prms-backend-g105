@@ -20,7 +20,7 @@ import lombok.Setter;
 
 /**
  * Phương án xử lý (resolution proposal) do RM, PM hoặc TL đề xuất cho một
- * {@link ConflictCase}. Một xung đột có thể có nhiều phương án cạnh tranh nhau.
+ * {@link Conflict}. Một xung đột có thể có nhiều phương án cạnh tranh nhau.
  *
  * <p>Sau khi phương án được đưa ra, các bên liên quan bỏ phiếu bằng
  * {@link Vote} gắn trực tiếp vào phương án đó. Chừng nào còn phương án ở trạng
@@ -47,12 +47,12 @@ public class ResolutionProposal {
     /** Xung đột mà phương án này nhắm tới giải quyết. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conflict_case_id", nullable = false)
-    private ConflictCase conflictCase;
+    private Conflict conflictCase;
 
     /** Người đề xuất — thuộc một trong các vai trò RM, PM, TL liên quan tới xung đột. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "proposed_by_id", nullable = false)
-    private StaffMember proposedBy;
+    private Staff proposedBy;
 
     /**
      * Loại phương án (Resolution Type) do người đề xuất chọn. Giá trị này còn
@@ -73,7 +73,7 @@ public class ResolutionProposal {
     /** Người chốt chấp nhận hoặc bác bỏ phương án. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "responded_by_id")
-    private StaffMember respondedBy;
+    private Staff respondedBy;
 
     @Column(name = "responded_at")
     private OffsetDateTime respondedAt;

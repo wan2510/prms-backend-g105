@@ -5,13 +5,13 @@ public final class HrStatus {
     private HrStatus() {
     }
 
-    // ── StaffMember.status (Active | OnLeave | Resigned | Terminated) ──
+    // ── Staff.status (Active | OnLeave | Resigned | Terminated) ──
     public static final String STAFF_ACTIVE = "ACTIVE";
     public static final String STAFF_ON_LEAVE = "ON_LEAVE";
     public static final String STAFF_RESIGNED = "RESIGNED";
     public static final String STAFF_TERMINATED = "TERMINATED";
 
-    // ── UserAccount.status (matches CustomUserDetailsService checks) ──
+    // ── Account.status (matches CustomUserDetailsService checks) ──
     public static final String ACCOUNT_ACTIVE = "ACTIVE";
     public static final String ACCOUNT_LOCKED = "LOCKED";
     public static final String ACCOUNT_DISABLED = "DISABLED";

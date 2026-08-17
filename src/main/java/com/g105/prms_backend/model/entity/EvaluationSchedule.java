@@ -63,12 +63,12 @@ public class EvaluationSchedule {
     /** Staff member being evaluated. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "staff_id", nullable = false)
-    private StaffMember staff;
+    private Staff staff;
 
     /** Teamlead who proposed the schedule (must lead the staff member's team). */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "team_lead_id", nullable = false)
-    private StaffMember teamLead;
+    private Staff teamLead;
 
     /** Proposed date/time — must be in the future at creation (UC-15 BR-01). */
     @Column(name = "proposed_time", nullable = false)

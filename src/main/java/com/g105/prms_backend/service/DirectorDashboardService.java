@@ -24,6 +24,7 @@ public class DirectorDashboardService {
     private final EscalationCaseRepository escalationRepo;
     private final ReportService reportService;
     private final ResourceRequirementService hiringService;
+    private final EffortCalculationService effortCalc;
 
     public DirectorDashboardDto getDashboard() {
         long projectsCount = projectRepo.count();
@@ -31,15 +32,16 @@ public class DirectorDashboardService {
         var staffList = staffRepo.findAllActiveWithTeam();
         long resourcesCount = staffList.size();
 
+        // LƯU Ý: đây là TỈ LỆ ĐẦU NGƯỜI đang có việc, không phải mức effort trung bình.
+        // Giữ nguyên ý nghĩa cũ để không phá số liệu Giám đốc đang quen đọc; chỉ đổi
+        // cách xác định "đang có việc" từ tổng phần trăm phân bổ (không lọc theo thời
+        // gian) sang đỉnh tải theo ngày trong cửa sổ sắp tới.
         int avgUtilization = 0;
         if (!staffList.isEmpty()) {
-            long allocatedCount = staffList.stream()
-                .filter(s -> {
-                    BigDecimal alloc = assignmentRepo.sumAllocationByStaff(s.getStaffId());
-                    return alloc != null && alloc.compareTo(BigDecimal.ZERO) > 0;
-                })
-                .count();
-            avgUtilization = (int) Math.round((allocatedCount * 100.0) / staffList.size());
+            var peaks = effortCalc.peakUtilizationOf(
+                    staffList.stream().map(s -> s.getStaffId()).collect(Collectors.toList()));
+            long busyCount = peaks.values().stream().filter(p -> p != null && p.signum() > 0).count();
+            avgUtilization = (int) Math.round((busyCount * 100.0) / staffList.size());
         }
 
         long escalationsCount = escalationRepo.findByStatusOrderByCreatedAtDesc("PENDING").size();

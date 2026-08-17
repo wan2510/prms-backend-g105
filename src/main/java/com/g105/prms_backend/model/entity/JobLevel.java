@@ -20,7 +20,7 @@ import lombok.Setter;
  * trong màn hình danh mục; các entity khác chỉ tham chiếu tới chứ không tự tạo.
  *
  * <p>Được dùng ở ba chỗ trong nghiệp vụ: cấp bậc hiện tại của nhân viên
- * ({@link StaffMember}), cấp bậc PM/RM yêu cầu khi xin người hoặc xin tuyển
+ * ({@link Staff}), cấp bậc PM/RM yêu cầu khi xin người hoặc xin tuyển
  * ({@link AllocationRequest}, {@link HiringRequest}), và cấp bậc mục tiêu /
  * cấp bậc TL chấm được trong một {@link SkillUpdateRequest}.
  *

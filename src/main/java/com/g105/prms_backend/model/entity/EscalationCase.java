@@ -20,7 +20,7 @@ import lombok.Setter;
 
 /**
  * Hồ sơ đẩy lên cấp trên (escalation case): khi các bên không tự thống nhất
- * được cách xử lý một {@link ConflictCase}, RM tạo bản ghi này để đưa vụ việc
+ * được cách xử lý một {@link Conflict}, RM tạo bản ghi này để đưa vụ việc
  * lên DIRECTOR quyết định.
  *
  * <p>Vòng đời (EscalationService):
@@ -48,12 +48,12 @@ public class EscalationCase {
     /** Xung đột gốc được đẩy lên; đóng escalation thì cũng đóng conflict này. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "conflict_case_id", nullable = false)
-    private ConflictCase conflictCase;
+    private Conflict conflictCase;
 
     /** RM đứng tên đẩy vụ việc lên DIRECTOR. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_rm_id")
-    private StaffMember createdByRm;
+    private Staff createdByRm;
 
     /** Phương án RM khuyến nghị DIRECTOR chọn (lấy theo Resolution Type của proposal). */
     @Column(name = "recommended_option", length = 100)

@@ -21,6 +21,13 @@ public class UpdateProjectRequest {
     @Size(max = 250)
     private String projectName;
 
+    /** BF-03: mô tả dự án; null = giữ nguyên. */
+    @Size(max = 4000)
+    private String description;
+
+    /** BF-03: loại dự án (FK ProjectType); null = giữ nguyên. */
+    private Integer projectTypeId;
+
     /**
      * Trạng thái mới, chỉ chấp nhận ACTIVE | FULFILLED | CANCELLED (FULFILLED
      * mang nghĩa dự án đã hoàn thành; DB không dùng COMPLETED). Giá trị ngoài

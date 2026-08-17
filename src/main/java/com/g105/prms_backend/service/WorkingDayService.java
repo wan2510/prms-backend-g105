@@ -1,83 +1,62 @@
 package com.g105.prms_backend.service;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
-import java.util.Set;
-import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.exception.AppException;
 
-import jakarta.annotation.PostConstruct;
-
 /**
  * Nguồn duy nhất định nghĩa "ngày công" của toàn hệ thống.
  *
- * <p>Ngày công = thứ Hai đến thứ Sáu, trừ các ngày nghỉ lễ khai trong
- * {@code prms.working-day.holidays} (application.properties). Mọi phép tính
- * effort đều đi qua đây, nên khi cần đổi quy tắc (làm việc thứ Bảy, lịch nghỉ
- * riêng...) chỉ phải sửa đúng một chỗ.
+ * <p>Ngày công = CẢ TUẦN (thứ Hai đến Chủ Nhật). Trước đây chỉ tính T2–T6; nay dự án
+ * làm việc cả Thứ Bảy và Chủ Nhật nên mọi ngày đều là ngày công. Mọi phép tính effort
+ * đều đi qua đây, nên khi cần đổi quy tắc chỉ phải sửa đúng một chỗ.
  *
- * <p>Vì sao ngày lễ nằm ở file cấu hình chứ không phải một bảng CSDL: PRMS_DB
- * giữ nguyên schema gốc, không thêm bảng mới. Đánh đổi là muốn sửa danh sách lễ
- * thì phải sửa file và khởi động lại backend — chấp nhận được vì lịch nghỉ chỉ
- * đổi mỗi năm một lần.
+ * <p><b>Giới hạn đã biết:</b> lớp này CHƯA trừ ngày nghỉ lễ. Hệ thống hiện không lưu
+ * lịch nghỉ ở bất kỳ đâu, và việc bổ sung sẽ phải thêm bảng mới vào cơ sở dữ liệu —
+ * điều nằm ngoài phạm vi cho phép. Hệ quả cụ thể: một task chạy qua kỳ nghỉ Tết sẽ
+ * được chia cho nhiều ngày công hơn thực tế, nên mức chiếm dụng mỗi ngày tính ra
+ * THẤP HƠN thực tế. Ví dụ 32 giờ trải trên tuần có ngày Quốc khánh: hệ thống tính
+ * 5 ngày công ra 80%/ngày, trong khi đúng ra chỉ có 4 ngày công và phải là 100%/ngày.
  *
- * <p>Để trống {@code prms.working-day.holidays} là hợp lệ: khi đó chỉ thứ Bảy và
- * Chủ nhật bị loại, mọi ngày lễ được tính như ngày công bình thường.
+ * <p>Khi nào được phép thêm bảng lịch nghỉ, chỉ cần sửa {@link #isWorkingDay} và
+ * {@link #countWorkingDays} trong lớp này; không nơi nào khác trong dự án tự đếm
+ * ngày công nên phần còn lại của hệ thống không phải thay đổi gì.
  *
- * <p>Cố ý KHÔNG trừ ngày nghỉ phép cá nhân: nếu nghỉ phép làm giảm số ngày công
- * của task thì effort của các task đã lập kế hoạch sẽ nhảy số mỗi lần một đơn nghỉ
- * phép được duyệt, khiến dữ liệu lịch sử không còn tái lập được.
+ * <p>Cố ý KHÔNG trừ ngày nghỉ phép cá nhân: nếu nghỉ phép làm giảm số ngày công của
+ * task thì effort của các task đã lập kế hoạch sẽ nhảy số mỗi lần một đơn nghỉ phép
+ * được duyệt, khiến dữ liệu lịch sử không còn tái lập được.
  */
 @Service
 public class WorkingDayService {
 
-    /** Số giờ làm việc tiêu chuẩn của một ngày công, dùng làm mẫu số khi quy giờ ra %. */
-    public static final int STANDARD_HOURS_PER_DAY = 8;
+    private final EffortSettingsService settings;
+
+    public WorkingDayService(EffortSettingsService settings) {
+        this.settings = settings;
+    }
 
     /**
-     * Chặn khoảng ngày phi lý (khoảng 20 năm). Không có mốc này thì một bản ghi
-     * hỏng kiểu due_date = 9999-12-31 sẽ khiến vòng lặp chạy hàng triệu vòng và
-     * treo request thay vì báo lỗi rõ ràng.
+     * Số giờ làm việc tiêu chuẩn của một ngày công, dùng làm mẫu số khi quy giờ ra %.
+     *
+     * <p>Trước đây là hằng số 8 chôn trong mã nguồn. Nay ADMIN chỉnh được trên màn
+     * cấu hình hệ thống, vì đây là quy ước lao động của từng doanh nghiệp chứ không
+     * phải thông số kỹ thuật: nơi làm 8 giờ, nơi làm 7 giờ rưỡi, và giá trị đó phải
+     * đổi được mà không cần sửa mã rồi triển khai lại.
+     */
+    public int standardHoursPerDay() {
+        return settings.standardHoursPerDay();
+    }
+
+    /**
+     * Chặn khoảng ngày phi lý (khoảng 20 năm). Không có mốc này thì một bản ghi hỏng
+     * kiểu due_date = 9999-12-31 sẽ khiến vòng lặp chạy hàng triệu vòng và treo
+     * request thay vì báo lỗi rõ ràng.
      */
     private static final long MAX_SPAN_DAYS = 7400L;
-
-    /** Danh sách ngày lễ dạng yyyy-MM-dd phân cách bằng dấu phẩy; rỗng = không có lễ. */
-    @Value("${prms.working-day.holidays:}")
-    private String holidayConfig;
-
-    private Set<LocalDate> holidays = Set.of();
-
-    /**
-     * Phân tích danh sách ngày lễ đúng một lần lúc khởi động — sau đó chỉ còn là
-     * tra cứu trong Set, không tốn kém gì trong vòng lặp đếm ngày.
-     *
-     * <p>Ngày sai định dạng làm ứng dụng KHÔNG khởi động được. Đó là chủ ý: hỏng
-     * lúc start thì thấy ngay, còn bỏ qua thầm lặng sẽ khiến mọi con số effort
-     * sai suốt mà không ai biết.
-     */
-    @PostConstruct
-    void parseHolidays() {
-        String raw = holidayConfig == null ? "" : holidayConfig;
-        try {
-            holidays = Arrays.stream(raw.split(","))
-                    .map(String::trim)
-                    .filter(s -> !s.isEmpty())
-                    .map(LocalDate::parse)
-                    .collect(Collectors.toUnmodifiableSet());
-        } catch (DateTimeParseException e) {
-            throw new IllegalStateException(
-                    "prms.working-day.holidays chứa ngày sai định dạng (cần yyyy-MM-dd): "
-                            + e.getParsedString(), e);
-        }
-    }
 
     /**
      * Một ngày có phải ngày công không.
@@ -85,14 +64,12 @@ public class WorkingDayService {
      * @param date ngày cần kiểm tra; null được coi là không phải ngày công
      */
     public boolean isWorkingDay(LocalDate date) {
-        if (date == null) {
-            return false;
-        }
-        return !isWeekend(date) && !holidays.contains(date);
+        // Cả tuần đều là ngày công (kể cả T7/CN).
+        return date != null;
     }
 
     /**
-     * Đếm số ngày công trong khoảng đóng [from, to] — đây chính là mẫu số `b`
+     * Đếm số ngày công trong khoảng đóng [from, to] — đây chính là mẫu số {@code b}
      * trong công thức effort.
      *
      * @param from ngày bắt đầu (tính cả ngày này)
@@ -111,22 +88,12 @@ public class WorkingDayService {
                             + "hãy kiểm tra lại ngày bắt đầu và ngày kết thúc.",
                     HttpStatus.BAD_REQUEST);
         }
-        int count = 0;
-        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (!isWeekend(d) && !holidays.contains(d)) {
-                count++;
-            }
-        }
-        return count;
+        // Lịch làm việc cả tuần → mọi ngày trong khoảng đóng [from, to] đều là ngày công.
+        return (int) (span + 1);
     }
 
     /** Khoảng [from, to] có chứa ít nhất một ngày công không. */
     public boolean hasWorkingDay(LocalDate from, LocalDate to) {
         return countWorkingDays(from, to) > 0;
-    }
-
-    private boolean isWeekend(LocalDate d) {
-        DayOfWeek w = d.getDayOfWeek();
-        return w == DayOfWeek.SATURDAY || w == DayOfWeek.SUNDAY;
     }
 }

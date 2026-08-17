@@ -1,5 +1,6 @@
 package com.g105.prms_backend.service;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -14,6 +15,7 @@ import com.g105.prms_backend.model.dto.project.ProjectDto;
 import com.g105.prms_backend.model.dto.project.UpdateProjectRequest;
 import com.g105.prms_backend.model.entity.Project;
 import com.g105.prms_backend.repository.ProjectRepository;
+import com.g105.prms_backend.repository.ProjectTypeRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -29,9 +31,14 @@ public class ProjectService {
     // "Hoàn thành" ánh xạ FULFILLED (DB không có COMPLETED).
     private static final Set<String> VALID_STATUS = Set.of("ACTIVE", "FULFILLED", "CANCELLED");
 
+    /** Múi giờ Hà Nội — mốc thời điểm đóng dự án hiển thị cho người dùng theo giờ VN. */
+    private static final java.time.ZoneId HANOI = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+
     private final ProjectRepository projectRepo;
     private final CurrentUserService currentUser;
     private final AzureDevOpsClient azureClient;
+    /** BF-03: dùng để lấy tên loại dự án cho DTO. */
+    private final ProjectTypeRepository projectTypeRepo;
 
     public List<ProjectDto> listMine() {
         // SCR-27: Director xem read-only TOÀN BỘ dự án; PM chỉ thấy dự án mình sở hữu.
@@ -72,6 +79,8 @@ public class ProjectService {
                 .ownerPm(currentUser.getStaff())
                 .status(normalizeStatus(req.getStatus()))
                 .azureDevopsProjectId(azureKey)
+                .description(req.getDescription())
+                .projectTypeId(req.getProjectTypeId()) // null → prePersist mặc định = 1
                 .startDate(req.getStartDate())
                 .endDate(req.getEndDate())
                 .deleted(false)
@@ -98,6 +107,8 @@ public class ProjectService {
         }
         if (req.getStartDate() != null) project.setStartDate(req.getStartDate());
         if (req.getEndDate() != null) project.setEndDate(req.getEndDate());
+        if (req.getDescription() != null) project.setDescription(req.getDescription());
+        if (req.getProjectTypeId() != null) project.setProjectTypeId(req.getProjectTypeId());
         return toDto(projectRepo.save(project));
     }
 
@@ -106,6 +117,27 @@ public class ProjectService {
         Project project = requireOwned(id);
         project.setDeleted(true);
         projectRepo.save(project);
+    }
+
+    /**
+     * PM tự đóng dự án: hạn hoàn thành chỉ là dự đoán nên chính PM chốt đóng. Đặt
+     * trạng thái FULFILLED và ghi mốc thời điểm đóng (giờ Hà Nội) để hiển thị.
+     */
+    @Transactional
+    public ProjectDto closeProject(Long id) {
+        Project project = requireOwned(id);
+        project.setStatus("FULFILLED");
+        project.setClosedAt(OffsetDateTime.now(HANOI));
+        return toDto(projectRepo.save(project));
+    }
+
+    /** PM kích hoạt lại một dự án đã đóng: về ACTIVE và xoá mốc thời điểm đóng. */
+    @Transactional
+    public ProjectDto reactivateProject(Long id) {
+        Project project = requireOwned(id);
+        project.setStatus("ACTIVE");
+        project.setClosedAt(null);
+        return toDto(projectRepo.save(project));
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -142,15 +174,22 @@ public class ProjectService {
     }
 
     private ProjectDto toDto(Project p) {
+        String typeName = p.getProjectTypeId() == null ? null
+                : projectTypeRepo.findById(p.getProjectTypeId())
+                        .map(t -> t.getName()).orElse(null);
         return ProjectDto.builder()
                 .projectId(p.getProjectId())
                 .projectName(p.getProjectName())
+                .description(p.getDescription())
+                .projectTypeId(p.getProjectTypeId())
+                .projectTypeName(typeName)
                 .status(p.getStatus())
                 .azureDevopsProjectId(p.getAzureDevopsProjectId())
                 .ownerPmId(p.getOwnerPm() != null ? p.getOwnerPm().getStaffId() : null)
                 .ownerPmName(p.getOwnerPm() != null ? p.getOwnerPm().getFullName() : null)
                 .startDate(p.getStartDate())
                 .endDate(p.getEndDate())
+                .closedAt(p.getClosedAt())
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
                 .build();

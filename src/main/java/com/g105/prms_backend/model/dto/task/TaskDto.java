@@ -53,6 +53,12 @@ public class TaskDto {
     /** Tổng số giờ kế hoạch của task. */
     private BigDecimal plannedHours;
 
+    /** BF-03: kỹ năng & cấp bậc yêu cầu (id + tên hiển thị). */
+    private Integer requiredSkillId;
+    private String requiredSkillName;
+    private Integer jobLevelId;
+    private String jobLevelName;
+
     /**
      * Mức chiếm dụng mỗi ngày công mà task này gây ra cho người được giao, tính
      * từ giờ kế hoạch chia cho số ngày công rồi quy về ngày 8 giờ. Đây là giá trị

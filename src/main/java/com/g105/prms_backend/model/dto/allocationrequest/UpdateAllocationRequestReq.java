@@ -38,8 +38,11 @@ public class UpdateAllocationRequestReq {
     /** Tuỳ chọn: đổi/gỡ task cụ thể cần người (null = gỡ liên kết task). */
     private Long taskId;
 
-    /** TL phụ trách. Null = không chỉ định, mọi TL đều thấy. */
-    private Integer assignedTlStaffId;
+    /** Tuỳ chọn: cột mốc (milestone) của dự án (null = gỡ liên kết). */
+    private Long milestoneId;
+
+    /** Tuỳ chọn: hạng mục phạm vi (scope item) của dự án (null = gỡ liên kết). */
+    private Long scopeId;
 
     private Integer jobPositionId;
     private Integer jobLevelId;
@@ -47,10 +50,15 @@ public class UpdateAllocationRequestReq {
      *  chứ không cộng thêm. */
     private List<Integer> skillIds;
 
-    /** Bắt buộc kể cả khi sửa: đây là một bản cập nhật đầy đủ, gửi thiếu sẽ làm
-     *  yêu cầu mất phần công suất cần dùng và không tính được tải của ứng viên. */
-    @NotNull(message = "effortPercent là bắt buộc")
-    private BigDecimal effortPercent;
+    /**
+     * Bắt buộc kể cả khi sửa: số GIỜ kế hoạch cần cho người này. Gửi thiếu sẽ làm
+     * yêu cầu mất phần công suất cần dùng và không tính được tải của ứng viên.
+     *
+     * <p>Như lúc tạo, %effort là giá trị hệ thống tự sinh từ số giờ này cùng cặp
+     * ngày bên dưới, không phải thứ người dùng nhập.
+     */
+    @NotNull(message = "Số giờ kế hoạch là bắt buộc")
+    private BigDecimal plannedHours;
 
     /** Bắt buộc vì lý do tương tự: khoảng thời gian là căn cứ duy nhất để xác
      *  định các phân bổ giao nhau, không được để yêu cầu rơi vào trạng thái

@@ -22,7 +22,7 @@ import lombok.Setter;
  *
  * <p>Form 14 trường do HR nhập khi thêm nhân viên mới. Bước trong luồng: HR khai
  * báo hồ sơ -> service kiểm tra trùng mã nhân viên/email/tên đăng nhập -> tạo
- * StaffMember (trạng thái ACTIVE) kèm một UserAccount với mật khẩu tạm sinh ngẫu
+ * Staff (trạng thái ACTIVE) kèm một Account với mật khẩu tạm sinh ngẫu
  * nhiên -> trả về StaffMemberDto có kèm mật khẩu tạm đúng một lần.</p>
  *
  * <p>Endpoint: POST /api/hr/staff — chỉ HR.</p>
@@ -39,11 +39,9 @@ public class CreateStaffRequest {
     private String fullName;
 
     /**
-     * UC-01 BR-01: required, unique, max 20 characters.
-     * Mã nhân viên là khoá nghiệp vụ để đối chiếu hồ sơ (kể cả khi import Excel),
-     * nên service từ chối nếu đã có nhân viên chưa xoá dùng mã này.
+     * TỰ SINH: để trống thì hệ thống tự sinh theo vai trò + số thứ tự (vd PM-031).
+     * Nếu có gửi (vd luồng import) thì phải duy nhất; service từ chối mã đã dùng.
      */
-    @NotBlank(message = "Mã nhân viên là bắt buộc")
     @Size(max = 20, message = "Mã nhân viên tối đa 20 ký tự")
     private String employeeCode;
 
@@ -52,8 +50,10 @@ public class CreateStaffRequest {
     @Email(message = "Email không hợp lệ")
     private String email;
 
-    /** Tên đăng nhập của tài khoản tạo kèm hồ sơ; phải duy nhất và không sửa được ở form cập nhật. */
-    @NotBlank(message = "Tên đăng nhập là bắt buộc")
+    /**
+     * TỰ SINH: để trống thì hệ thống tự sinh theo họ tên + số thứ tự (vd quanna31).
+     * Không sửa được ở form cập nhật.
+     */
     @Size(max = 100, message = "Tên đăng nhập tối đa 100 ký tự")
     private String username;
 
@@ -69,7 +69,7 @@ public class CreateStaffRequest {
     private Integer jobLevelId;
 
     /**
-     * UC-01 BR-02: at least one Skillset entry.
+     * UC-01 BR-02: at least one SkillSet entry.
      * Bắt buộc tối thiểu 1 kỹ năng vì skillset là căn cứ để RM/TL tìm ứng viên phù
      * hợp cho yêu cầu nhân sự; service còn từ chối các kỹ năng đã ngừng hoạt động.
      */
@@ -78,6 +78,9 @@ public class CreateStaffRequest {
 
     @NotBlank(message = "Loại hợp đồng là bắt buộc")
     private String contractType;
+
+    /** "Nhân viên cốt lõi" (tuỳ chọn) — HR đánh dấu để cho phép nhận effort vượt trần. */
+    private Boolean coreEmployee;
 
     /**
      * UC-01: required, cannot be later than today.
@@ -94,7 +97,7 @@ public class CreateStaffRequest {
      */
     private LocalDate endDate;
 
-    /** Team trực thuộc — quyết định TL nào quản lý nhân viên này; có thể để trống. */
+    /** Department trực thuộc — quyết định TL nào quản lý nhân viên này; có thể để trống. */
     private Integer teamId;
 
     private String department;

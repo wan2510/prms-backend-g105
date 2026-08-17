@@ -24,8 +24,16 @@ import lombok.Data;
 public class UpdateAssignmentRequest {
     private LocalDate startDate;
     private LocalDate endDate;
-    /** Phần công suất mới; thay đổi giá trị này sẽ làm tổng tải của nhân sự
-     *  trong các khoảng thời gian giao nhau tăng/giảm theo, nên đây là cần gạt
-     *  chính để xử lý tình trạng quá tải. */
-    private BigDecimal allocationPercent;
+    /**
+     * Số GIỜ kế hoạch mới cho phân công này. Thay cho ô "% phân bổ" nhập tay
+     * trước đây: phần trăm là kết quả của công thức giờ / (ngày công × 8) nên
+     * không được nhập trực tiếp, nếu không thì cùng một khái niệm có hai nguồn
+     * giá trị và hai nguồn đó sẽ lệch nhau.
+     *
+     * <p>Service quy đổi ra phần trăm dựa trên khoảng ngày SAU KHI đã áp dụng
+     * {@link #startDate}/{@link #endDate} của chính lần cập nhật này — kéo dài
+     * thời gian mà giữ nguyên số giờ thì phần trăm mỗi ngày giảm xuống, đúng với
+     * cách người xử lý quá tải vẫn nghĩ.
+     */
+    private BigDecimal plannedHours;
 }

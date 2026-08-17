@@ -26,7 +26,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * SCR-29 (UC-21/UC-22, FT-23) — Planning List: Milestone + Scope của Project.
+ * SCR-29 (UC-21/UC-22, FT-23) — Planning List: ProjectMilestone + Scope của Project.
  * GET mở cho PM + DIRECTOR (Director read-only, service phân nhánh);
  * POST/PUT chỉ PM (sở hữu dự án). BR-02: không có endpoint xoá milestone
  * (đặt status=CANCELLED qua PUT).
@@ -38,7 +38,7 @@ public class PlanningController {
 
     private final PlanningService svc;
 
-    // ── Milestone ───────────────────────────────────────────────────────
+    // ── ProjectMilestone ───────────────────────────────────────────────────────
 
     @GetMapping("/milestones")
     @PreAuthorize("hasAnyRole('PROJECT_MANAGER','DIRECTOR')")

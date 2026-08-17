@@ -13,7 +13,7 @@ import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.admin.AccountDto;
 import com.g105.prms_backend.model.dto.admin.UpdateAccountRequest;
 import com.g105.prms_backend.model.entity.Role;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.RoleRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
@@ -61,7 +61,7 @@ public class AccountAdminService {
 
     @Transactional
     public AccountDto updateRole(Integer id, UpdateAccountRequest req) {
-        UserAccount target = requireAccount(id);
+        Account target = requireAccount(id);
         Role newRole = roleRepo.findByCode(req.getRoleCode())
                 .orElseThrow(() -> new AppException("Role không hợp lệ", HttpStatus.BAD_REQUEST));
 
@@ -83,7 +83,7 @@ public class AccountAdminService {
 
     @Transactional
     public AccountDto lock(Integer id) {
-        UserAccount target = requireAccount(id);
+        Account target = requireAccount(id);
         requireNotSelf(target, "Không thể tự khoá tài khoản của chính mình");
         if (HrStatus.is(target.getStatus(), HrStatus.ACCOUNT_LOCKED)) {
             throw new AppException("Tài khoản này đã bị khoá", HttpStatus.BAD_REQUEST);
@@ -110,7 +110,7 @@ public class AccountAdminService {
      */
     @Transactional
     public String resetPassword(Integer id) {
-        UserAccount target = requireAccount(id);
+        Account target = requireAccount(id);
         String temporaryPassword = PasswordGenerator.generate();
         target.setPasswordHash(passwordEncoder.encode(temporaryPassword));
         target.setFailedLoginCount(0);
@@ -126,7 +126,7 @@ public class AccountAdminService {
 
     @Transactional
     public AccountDto toggleActive(Integer id) {
-        UserAccount target = requireAccount(id);
+        Account target = requireAccount(id);
         requireNotSelf(target, "Không thể tự vô hiệu hoá tài khoản của chính mình");
 
         boolean activating = !HrStatus.is(target.getStatus(), HrStatus.ACCOUNT_ACTIVE);
@@ -158,20 +158,20 @@ public class AccountAdminService {
 
     // ── helpers ─────────────────────────────────────────────────────────
 
-    private UserAccount requireAccount(Integer id) {
+    private Account requireAccount(Integer id) {
         return userRepo.findById(id)
                 .filter(u -> !u.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy tài khoản", HttpStatus.NOT_FOUND));
     }
 
-    private void requireNotSelf(UserAccount target, String message) {
+    private void requireNotSelf(Account target, String message) {
         if (target.getUserId().equals(currentUser.getAccount().getUserId())) {
             throw new AppException(message, HttpStatus.BAD_REQUEST);
         }
     }
 
     /** BR: không được gỡ Admin ACTIVE cuối cùng khỏi hệ thống. */
-    private void requireNotLastActiveAdmin(UserAccount target) {
+    private void requireNotLastActiveAdmin(Account target) {
         long activeAdmins = userRepo.countByRole_CodeAndStatusAndDeletedFalse(
                 "ADMIN", HrStatus.ACCOUNT_ACTIVE);
         boolean targetIsActiveAdmin = "ADMIN".equals(target.getRole().getCode())
@@ -182,7 +182,7 @@ public class AccountAdminService {
         }
     }
 
-    private AccountDto toDto(UserAccount u) {
+    private AccountDto toDto(Account u) {
         return AccountDto.builder()
                 .userId(u.getUserId())
                 .username(u.getUsername())

@@ -11,9 +11,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.g105.prms_backend.model.dto.admin.EffortSettingsDto;
+import com.g105.prms_backend.model.dto.admin.SaveEffortSettingsRequest;
 import com.g105.prms_backend.model.dto.admin.SaveSystemConfigRequest;
 import com.g105.prms_backend.model.dto.admin.SystemConfigDto;
 import com.g105.prms_backend.model.dto.admin.TestConnectionRequest;
+import com.g105.prms_backend.service.EffortSettingsService;
 import com.g105.prms_backend.service.SystemConfigService;
 
 import jakarta.validation.Valid;
@@ -30,6 +33,7 @@ import lombok.RequiredArgsConstructor;
 public class SystemConfigController {
 
     private final SystemConfigService svc;
+    private final EffortSettingsService effortSettings;
 
     @GetMapping
     public SystemConfigDto get() {
@@ -39,6 +43,26 @@ public class SystemConfigController {
     @PutMapping
     public SystemConfigDto save(@Valid @RequestBody SaveSystemConfigRequest req) {
         return svc.save(req);
+    }
+
+    // ── Tham số mô hình tính effort ─────────────────────────────────────
+    // Tách khỏi cặp GET/PUT phía trên: khối Azure bắt buộc phải có organization,
+    // gộp chung sẽ thành ra muốn đổi số giờ chuẩn lại phải khai báo cả tích hợp
+    // Azure — hai việc không liên quan gì nhau.
+
+    /** Ba tham số đang hiệu lực, kèm giá trị mặc định để ADMIN biết mình lệch đâu. */
+    @GetMapping("/effort")
+    public EffortSettingsDto effortSettings() {
+        return effortSettings.current();
+    }
+
+    /**
+     * Đổi số giờ chuẩn một ngày công, ngưỡng quá tải và độ dài cửa sổ lập kế hoạch.
+     * Có hiệu lực ngay, không cần khởi động lại máy chủ.
+     */
+    @PutMapping("/effort")
+    public EffortSettingsDto saveEffortSettings(@Valid @RequestBody SaveEffortSettingsRequest req) {
+        return effortSettings.save(req);
     }
 
     /** Test credential trên form (chưa lưu); body rỗng → test config hiệu lực. */

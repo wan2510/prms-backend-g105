@@ -67,4 +67,20 @@ public class HiringRequirementController {
                                                              @Valid @RequestBody HrStatusUpdateRequest req) {
         return ResponseEntity.ok(svc.updateHrStatus(id, req));
     }
+
+    /** No-op kept for FE compatibility — creation already sets PENDING directly. */
+    @PostMapping("/{id}/submit")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public ResponseEntity<Void> submit(@PathVariable Long id) {
+        svc.submitRequirement(id);
+        return ResponseEntity.ok().build();
+    }
+
+    /** RM thu hồi yêu cầu tuyển dụng của mình khi còn PENDING. */
+    @PostMapping("/{id}/recall")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public ResponseEntity<Void> recall(@PathVariable Long id) {
+        svc.recallRequirement(id);
+        return ResponseEntity.ok().build();
+    }
 }

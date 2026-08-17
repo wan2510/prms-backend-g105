@@ -22,10 +22,10 @@ import com.g105.prms_backend.model.dto.hr.UpdateStaffRequest;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
 import com.g105.prms_backend.model.entity.Role;
-import com.g105.prms_backend.model.entity.Skillset;
-import com.g105.prms_backend.model.entity.StaffMember;
-import com.g105.prms_backend.model.entity.Team;
-import com.g105.prms_backend.model.entity.UserAccount;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.model.entity.Department;
+import com.g105.prms_backend.model.entity.Account;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.JobLevelRepository;
 import com.g105.prms_backend.repository.JobPositionRepository;
@@ -36,6 +36,7 @@ import com.g105.prms_backend.repository.TeamRepository;
 import com.g105.prms_backend.repository.UserAccountRepository;
 import com.g105.prms_backend.util.HrStatus;
 import com.g105.prms_backend.util.PasswordGenerator;
+import com.g105.prms_backend.util.StaffAccountGenerator;
 
 import lombok.RequiredArgsConstructor;
 
@@ -63,7 +64,7 @@ public class StaffManagementService {
                         HttpStatus.BAD_REQUEST));
     }
 
-    private UserAccount findAccountByStaffId(Integer staffId) {
+    private Account findAccountByStaffId(Integer staffId) {
         return userRepo.findByStaff_StaffIdAndDeletedFalse(staffId).orElse(null);
     }
 
@@ -89,15 +90,15 @@ public class StaffManagementService {
     }
 
     /** at least one skillset, all from the active dictionary. */
-    private Set<Skillset> resolveSkills(List<Integer> skillIds) {
+    private Set<SkillSet> resolveSkills(List<Integer> skillIds) {
         if (skillIds == null || skillIds.isEmpty()) {
             throw new AppException("Chọn ít nhất một kỹ năng", HttpStatus.BAD_REQUEST);
         }
-        List<Skillset> found = skillsetRepo.findAllById(skillIds);
+        List<SkillSet> found = skillsetRepo.findAllById(skillIds);
         if (found.size() != new HashSet<>(skillIds).size()) {
             throw new AppException("Một hoặc nhiều kỹ năng không tồn tại", HttpStatus.NOT_FOUND);
         }
-        for (Skillset s : found) {
+        for (SkillSet s : found) {
             if (!s.isActive()) {
                 throw new AppException("Kỹ năng '" + s.getName() + "' không còn hoạt động",
                         HttpStatus.BAD_REQUEST);
@@ -106,7 +107,7 @@ public class StaffManagementService {
         return new HashSet<>(found);
     }
 
-    private Team resolveTeam(Integer teamId) {
+    private Department resolveTeam(Integer teamId) {
         if (teamId == null) {
             return null;
         }
@@ -114,7 +115,7 @@ public class StaffManagementService {
                 .orElseThrow(() -> new AppException("Không tìm thấy team", HttpStatus.NOT_FOUND));
     }
 
-    /** employee code unique across all StaffMember records. */
+    /** employee code unique across all Staff records. */
     private void assertEmployeeCodeFree(String code, Integer exceptStaffId) {
         staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code)
                 .filter(s -> exceptStaffId == null || !s.getStaffId().equals(exceptStaffId))
@@ -124,8 +125,8 @@ public class StaffManagementService {
                 });
     }
 
-    StaffMemberDto toDto(StaffMember s) {
-        UserAccount account = findAccountByStaffId(s.getStaffId());
+    StaffMemberDto toDto(Staff s) {
+        Account account = findAccountByStaffId(s.getStaffId());
         return StaffMemberDto.builder()
                 .id(s.getStaffId())
                 .employeeCode(s.getEmployeeCode())
@@ -136,6 +137,7 @@ public class StaffManagementService {
                 .team(s.getTeam() != null ? s.getTeam().getTeamName() : null)
                 .teamId(s.getTeam() != null ? s.getTeam().getTeamId() : null)
                 .contractType(s.getContractType())
+                .coreEmployee(s.getCoreEmployee())
                 .startDate(s.getActiveFrom())
                 .endDate(s.getActiveTo())
                 .systemRole(account != null ? account.getRole().getCode() : null)
@@ -145,8 +147,8 @@ public class StaffManagementService {
                 .jobLevelId(s.getJobLevel() != null ? s.getJobLevel().getJobLevelId() : null)
                 .jobLevelName(s.getJobLevel() != null ? s.getJobLevel().getName() : null)
                 .department(s.getDepartment())
-                .skillIds(s.getSkills().stream().map(Skillset::getSkillsetId).collect(Collectors.toList()))
-                .skillNames(s.getSkills().stream().map(Skillset::getName).collect(Collectors.toList()))
+                .skillIds(s.getSkills().stream().map(SkillSet::getSkillsetId).collect(Collectors.toList()))
+                .skillNames(s.getSkills().stream().map(SkillSet::getName).collect(Collectors.toList()))
                 .build();
     }
 
@@ -193,7 +195,7 @@ public class StaffManagementService {
     }
 
     public StaffMemberDto detail(Integer id) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
         return toDto(staff);
@@ -203,23 +205,37 @@ public class StaffManagementService {
 
     @Transactional
     public StaffMemberDto create(CreateStaffRequest req) {
-        // BR-01 / AF-02: unique employee code + email (+ username for the account)
-        assertEmployeeCodeFree(req.getEmployeeCode(), null);
-        boolean dup = userRepo.findByUsernameAndDeletedFalse(req.getUsername()).isPresent()
-                || userRepo.findByEmailAndDeletedFalse(req.getEmail()).isPresent();
-        if (dup) {
-            throw new AppException("This employee code or email is already in use.",
-                    HttpStatus.CONFLICT);
+        // Email luôn phải duy nhất. Mã nhân viên / tên đăng nhập nay TỰ SINH khi để
+        // trống (theo vai trò + họ tên + số thứ tự = id nhân sự do DB sinh, an toàn
+        // khi hai HR tạo cùng lúc). Nếu luồng import có gửi thì vẫn kiểm tra trùng.
+        if (userRepo.findByEmailAndDeletedFalse(req.getEmail()).isPresent()) {
+            throw new AppException("Email này đã được sử dụng.", HttpStatus.CONFLICT);
+        }
+        boolean genCode = isBlank(req.getEmployeeCode());
+        boolean genUser = isBlank(req.getUsername());
+        if (!genCode) {
+            assertEmployeeCodeFree(req.getEmployeeCode(), null);
+        }
+        if (!genUser && userRepo.findByUsernameAndDeletedFalse(req.getUsername()).isPresent()) {
+            throw new AppException("Tên đăng nhập này đã được sử dụng.", HttpStatus.CONFLICT);
         }
         if (req.getEndDate() != null && req.getEndDate().isBefore(req.getStartDate())) {
             throw new AppException("Ngày kết thúc phải sau ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
 
-        StaffMember staff = StaffMember.builder()
-                .employeeCode(req.getEmployeeCode())
+        Role role = resolveRole(req.getSystemRole());
+
+        // Cột employee_code ở DB là NOT NULL nên KHÔNG chèn null ở lần insert đầu.
+        // Khi tự sinh: chèn một mã TẠM duy nhất để lấy staffId (DB tự tăng), rồi
+        // cập nhật sang mã thật theo id ngay bên dưới.
+        Staff staff = Staff.builder()
+                .employeeCode(genCode
+                        ? "TMP-" + java.util.UUID.randomUUID().toString().substring(0, 12)
+                        : req.getEmployeeCode())
                 .fullName(req.getFullName())
                 .phone(req.getPhone())
                 .contractType(req.getContractType() != null ? req.getContractType() : "FULL_TIME")
+                .coreEmployee(req.getCoreEmployee())
                 .activeFrom(req.getStartDate())
                 .activeTo(req.getEndDate())
                 .status(HrStatus.STAFF_ACTIVE) // new profile is created ACTIVE
@@ -229,15 +245,28 @@ public class StaffManagementService {
                 .department(req.getDepartment())
                 .skills(resolveSkills(req.getSkillIds()))
                 .build();
+        staff = staffRepo.save(staff); // lấy staffId (DB tự tăng) = số thứ tự
+
+        int seq = staff.getStaffId();
+        String employeeCode = genCode
+                ? uniqueEmployeeCode(role.getCode(), seq)
+                : req.getEmployeeCode();
+        staff.setEmployeeCode(employeeCode);
         staff = staffRepo.save(staff);
 
-        String temporaryPassword = PasswordGenerator.generate();
-        UserAccount account = UserAccount.builder()
+        String username = genUser
+                ? uniqueUsername(req.getFullName(), seq)
+                : req.getUsername();
+
+        // Mật khẩu mặc định cố định (123456) — không còn sinh ngẫu nhiên. HR bàn
+        // giao cho nhân viên đổi lại sau lần đăng nhập đầu.
+        String temporaryPassword = PasswordGenerator.DEFAULT_PASSWORD;
+        Account account = Account.builder()
                 .staff(staff)
-                .username(req.getUsername())
+                .username(username)
                 .email(req.getEmail())
                 .passwordHash(passwordEncoder.encode(temporaryPassword))
-                .role(resolveRole(req.getSystemRole()))
+                .role(role)
                 .status(HrStatus.ACCOUNT_ACTIVE)
                 .build();
         userRepo.save(account);
@@ -250,15 +279,41 @@ public class StaffManagementService {
         return dto;
     }
 
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    /** Mã nhân viên tự sinh (ROLE-###), đảm bảo không trùng (rất hiếm khi phải nới). */
+    private String uniqueEmployeeCode(String roleCode, int seq) {
+        String base = StaffAccountGenerator.employeeCode(roleCode, seq);
+        String code = base;
+        int n = 0;
+        while (staffRepo.findByEmployeeCodeIgnoreCaseAndDeletedFalse(code).isPresent()) {
+            code = base + "-" + (++n);
+        }
+        return code;
+    }
+
+    /** Tên đăng nhập tự sinh (vd quanna31), đảm bảo không trùng. */
+    private String uniqueUsername(String fullName, int seq) {
+        String base = StaffAccountGenerator.username(fullName, seq);
+        String username = base;
+        int n = 0;
+        while (userRepo.findByUsernameAndDeletedFalse(username).isPresent()) {
+            username = base + (++n);
+        }
+        return username;
+    }
+
     // ─────────────────────────── update ───────────────────────────
 
     @Transactional
     public StaffMemberDto update(Integer id, UpdateStaffRequest req) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
-        UserAccount account = findAccountByStaffId(id);
+        Account account = findAccountByStaffId(id);
         if (account == null) {
             throw new AppException("Không tìm thấy tài khoản gắn với nhân viên này",
                     HttpStatus.NOT_FOUND);
@@ -278,6 +333,7 @@ public class StaffManagementService {
         staff.setFullName(req.getFullName());
         staff.setPhone(req.getPhone());
         staff.setContractType(req.getContractType());
+        staff.setCoreEmployee(req.getCoreEmployee());
         staff.setActiveFrom(req.getStartDate());
         staff.setActiveTo(req.getEndDate());
         staff.setTeam(resolveTeam(req.getTeamId()));
@@ -304,7 +360,7 @@ public class StaffManagementService {
 
     @Transactional
     public StaffMemberDto toggleStatus(Integer id) {
-        StaffMember staff = staffRepo.findById(id)
+        Staff staff = staffRepo.findById(id)
                 .filter(s -> !s.isDeleted())
                 .orElseThrow(() -> new AppException("Không tìm thấy nhân viên", HttpStatus.NOT_FOUND));
 
@@ -314,7 +370,7 @@ public class StaffManagementService {
         staff.setUpdatedAt(OffsetDateTime.now());
         staffRepo.save(staff);
 
-        UserAccount account = findAccountByStaffId(id);
+        Account account = findAccountByStaffId(id);
         if (account != null) {
             account.setStatus(activating ? HrStatus.ACCOUNT_ACTIVE : HrStatus.ACCOUNT_DISABLED);
             account.setUpdatedAt(OffsetDateTime.now());

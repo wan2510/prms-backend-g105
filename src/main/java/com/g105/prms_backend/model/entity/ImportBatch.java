@@ -47,7 +47,7 @@ public class ImportBatch {
     /** HR account that ran the import. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "imported_by_id", nullable = false)
-    private UserAccount importedBy;
+    private Account importedBy;
 
     @Column(name = "source_filename", length = 500)
     private String sourceFilename;

@@ -15,8 +15,9 @@ import lombok.Data;
  * đổi schema), FE gửi lên danh sách `lines`, mỗi dòng là một "nhu cầu" riêng và BE
  * tách thành từng AllocationRequest (mỗi request 1 người).
  *
- * Các trường cấp cao (jobPositionId/jobLevelId/quantity/skillIds/assignedTlStaffId)
- * vẫn được giữ để KHÔNG phá API cũ: nếu `lines` rỗng thì BE tự dựng 1 dòng từ chúng.
+ * Các trường cấp cao (jobPositionId/jobLevelId/quantity/skillIds) vẫn được giữ để
+ * KHÔNG phá API cũ: nếu `lines` rỗng thì BE tự dựng 1 dòng từ chúng. TL KHÔNG còn
+ * do PM chỉ định — hệ thống tự định tuyến theo Vị trí (xem AllocationRequestService).
  *
  * <p>PROJECT_MANAGER gửi (FE → BE) ở BƯỚC ĐẦU TIÊN của luồng xin nhân sự. Yêu
  * cầu tạo ra ở trạng thái SUBMITTED, sau đó về tay TL phụ trách để chọn người,
@@ -35,11 +36,14 @@ public class CreateAllocationRequestReq {
     @NotNull(message = "projectId là bắt buộc")
     private Long projectId;
 
-    /** Tuỳ chọn: cần người cho 1 task cụ thể. */
+    /** Tuỳ chọn: cần người cho 1 task cụ thể (dữ liệu cũ, form mới không gửi). */
     private Long taskId;
 
-    /** TL phụ trách yêu cầu — chỉ TL này thấy & chọn người. Null = mọi TL đều thấy. */
-    private Integer assignedTlStaffId;
+    /** Tuỳ chọn: cột mốc (milestone) của dự án mà yêu cầu phục vụ. */
+    private Long milestoneId;
+
+    /** Tuỳ chọn: hạng mục phạm vi (scope item) của dự án mà yêu cầu phục vụ. */
+    private Long scopeId;
 
     // ── Cách gửi cũ (1 vị trí duy nhất) — vẫn dùng được ──
     private Integer jobPositionId;
@@ -54,10 +58,19 @@ public class CreateAllocationRequestReq {
     // ── Cách gửi mới: nhiều vị trí trong cùng 1 yêu cầu ──
     private List<PositionLine> lines;
 
-    /** Bắt buộc: đây là phần công suất sẽ chiếm của ứng viên, thiếu nó thì không
-     *  tính được người được chọn có vượt trần 100% hay không. */
-    @NotNull(message = "effortPercent là bắt buộc")
-    private BigDecimal effortPercent; // effort MẶC ĐỊNH cho mỗi người; 0 < e <= 100
+    /**
+     * Bắt buộc: số GIỜ kế hoạch cần cho MỖI người trong khoảng thời gian dưới đây.
+     *
+     * <p>Đây là đầu vào duy nhất của phần công suất — %effort KHÔNG còn được nhập
+     * tay. Backend quy đổi qua
+     * {@code EffortCalculationService.reservationPercentFromHours} rồi mới lưu vào
+     * cột {@code effort_percent}. Lý do: %effort là kết quả của công thức
+     * giờ / (ngày công × 8); để người dùng gõ thẳng phần trăm thì cùng một khái
+     * niệm có hai nguồn giá trị — số PM gõ và số hệ thống tính từ task — và không
+     * gì bảo đảm hai số đó khớp nhau.
+     */
+    @NotNull(message = "Số giờ kế hoạch là bắt buộc")
+    private BigDecimal plannedHours;
 
     /** Bắt buộc: mọi phép so tải đều dựa trên phần GIAO NHAU về thời gian, không
      *  có mốc ngày thì không xác định được ai đang bận trùng với yêu cầu. BE còn
@@ -81,8 +94,8 @@ public class CreateAllocationRequestReq {
         private Integer jobPositionId;
         private Integer jobLevelId;
         private Integer quantity;
-        private BigDecimal effortPercent;   // null → dùng effortPercent chung
+        /** Giờ kế hoạch riêng cho vị trí này; null → dùng plannedHours chung. */
+        private BigDecimal plannedHours;
         private List<Integer> skillIds;     // null/rỗng → dùng skillIds chung
-        private Integer assignedTlStaffId;  // null → dùng assignedTlStaffId chung
     }
 }

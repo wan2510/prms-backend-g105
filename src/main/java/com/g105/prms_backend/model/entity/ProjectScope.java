@@ -64,6 +64,17 @@ public class ProjectScope {
     private boolean deleted;
 
     /**
+     * BF-03 / UC-30 — đồng bộ Azure DevOps: id work item bên Azure và trạng thái
+     * sync (SYNCED | NOT_SYNCED | FAILED). Cột additive (nullable), Hibernate
+     * ddl-auto=update tự thêm. Sync là bước tự động của System khi tạo scope.
+     */
+    @Column(name = "azure_work_item_id")
+    private Long azureWorkItemId;
+
+    @Column(name = "azure_sync_status", length = 20)
+    private String azureSyncStatus;
+
+    /**
      * Tên ngắn của hạng mục. Là cột NOT NULL nhưng UI không cho nhập riêng,
      * nên prePersist tự lấy 200 ký tự đầu của {@link #description}.
      */

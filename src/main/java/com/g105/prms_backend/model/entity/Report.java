@@ -60,7 +60,7 @@ public class Report {
     /** TL hoặc PM đứng tên nộp báo cáo. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_staff_id", nullable = false)
-    private StaffMember senderStaff;
+    private Staff senderStaff;
 
     /** Nội dung báo cáo (cột DB tên là content, field đặt tên summary). */
     @Column(name = "content", columnDefinition = "NVARCHAR(MAX)")
@@ -73,7 +73,7 @@ public class Report {
     /** RM đã xử lý báo cáo; null khi báo cáo còn chờ duyệt. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by_id")
-    private StaffMember reviewedBy;
+    private Staff reviewedBy;
 
     /** Nhận xét của RM, đặc biệt là lý do từ chối để người nộp sửa và gửi lại. */
     @Column(name = "review_note", columnDefinition = "NVARCHAR(MAX)")
@@ -86,7 +86,7 @@ public class Report {
     private String title;
 
     /**
-     * Phòng ban (bảng `department`, tức entity {@link Team}) của báo cáo, lưu
+     * Phòng ban (bảng `department`, tức entity {@link Department}) của báo cáo, lưu
      * dạng số nguyên thô chứ không phải quan hệ; dùng khi báo cáo thuộc về một
      * team thay vì một dự án.
      */

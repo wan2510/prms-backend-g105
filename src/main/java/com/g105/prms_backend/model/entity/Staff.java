@@ -27,9 +27,9 @@ import lombok.Setter;
  * Hồ sơ nhân sự — bảng gốc mà gần như mọi bảng khác trong PRMS trỏ về. Map
  * bảng `staff`.
  *
- * <p>Phân biệt với {@link UserAccount}: bản ghi ở đây là CON NGƯỜI trong công
+ * <p>Phân biệt với {@link Account}: bản ghi ở đây là CON NGƯỜI trong công
  * ty (họ tên, mã nhân viên, phòng ban, vị trí, cấp bậc, kỹ năng), còn
- * UserAccount là thông tin đăng nhập và vai trò. Một nhân viên có tối đa một
+ * Account là thông tin đăng nhập và vai trò. Một nhân viên có tối đa một
  * tài khoản, và cũng có thể chưa có tài khoản nào.
  *
  * <p>Bản ghi do HR tạo, hoặc nhập hàng loạt từ file qua {@link ImportBatch}.
@@ -46,7 +46,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class StaffMember {
+public class Staff {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "staff_id")
@@ -56,24 +56,24 @@ public class StaffMember {
     private String fullName;
 
     // UC-01 BR-01 / UC-14 BR-01: Employee Code — required on the HR form, unique
-    // across all StaffMember records. Nullable at DB level because legacy rows
+    // across all Staff records. Nullable at DB level because legacy rows
     // predate the column; uniqueness is enforced app-side
     // (StaffMemberRepository.findByEmployeeCodeIgnoreCaseAndDeletedFalse).
     @Column(name = "employee_code", length = 50, unique = true)
     private String employeeCode;
 
-    // FDS SCR-07 personal info panel (Name, Email, Phone, Team).
+    // FDS SCR-07 personal info panel (Name, Email, Phone, Department).
     @Column(name = "phone", length = 20)
     private String phone;
 
     /**
-     * Team mà nhân viên thuộc về (bảng `department`). Quan hệ này quyết định
+     * Department mà nhân viên thuộc về (bảng `department`). Quan hệ này quyết định
      * TEAM_LEAD nào được xem, chọn ứng viên và đánh giá kỹ năng cho người này.
      * Đừng nhầm với cột {@link #department} bên dưới — đó là chuỗi tự do.
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id")
-    private Team team;
+    private Department team;
 
     /** Vị trí công việc hiện tại; dùng để lọc ứng viên khi PM xin nhân sự. */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -96,7 +96,7 @@ public class StaffMember {
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "staff_member_skillset", joinColumns = @JoinColumn(name = "staff_id"), inverseJoinColumns = @JoinColumn(name = "skill_id"))
     @Builder.Default
-    private Set<Skillset> skills = new HashSet<>();
+    private Set<SkillSet> skills = new HashSet<>();
 
     /** Loại hợp đồng; mặc định FULL_TIME khi HR không chọn. */
     @Column(name = "contract_type", nullable = false, length = 30)
@@ -124,6 +124,19 @@ public class StaffMember {
     /** Xoá mềm: HR gỡ hồ sơ khỏi danh sách nhưng vẫn giữ mọi tham chiếu lịch sử. */
     @Column(name = "is_deleted", nullable = false)
     private boolean deleted;
+
+    /**
+     * "Nhân viên cốt lõi" — do HR đánh dấu. Người cốt lõi được phép nhận effort VƯỢT
+     * TRẦN (không bị chặn khi xử lý/đóng xung đột quá tải cố ý); xung đột quá tải vẫn
+     * được hệ thống tạo để theo dõi. Nullable — null coi như false; ddl-auto tự thêm cột.
+     */
+    @Column(name = "core_employee")
+    private Boolean coreEmployee;
+
+    /** Tiện ích null-safe: true nếu nhân viên được đánh dấu cốt lõi. */
+    public boolean isCore() {
+        return Boolean.TRUE.equals(coreEmployee);
+    }
 
     @Column(name = "email", length = 254)
     private String email;

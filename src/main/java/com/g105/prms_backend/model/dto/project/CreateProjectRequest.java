@@ -25,6 +25,13 @@ public class CreateProjectRequest {
     @Size(max = 250)
     private String projectName;
 
+    /** BF-03: mô tả dự án (tuỳ chọn). Cột description NVARCHAR(MAX) đã có sẵn. */
+    @Size(max = 4000)
+    private String description;
+
+    /** BF-03: loại dự án (FK ProjectType). Bỏ trống thì service mặc định = 1. */
+    private Integer projectTypeId;
+
     /**
      * Trạng thái khởi tạo. Service chỉ chấp nhận ACTIVE | FULFILLED | CANCELLED
      * (FULFILLED là cách hệ thống ghi nhận "đã hoàn thành" — DB không dùng giá

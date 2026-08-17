@@ -17,6 +17,11 @@ import lombok.Data;
 public class ProjectDto {
     private Long projectId;
     private String projectName;
+    /** BF-03: mô tả dự án. */
+    private String description;
+    /** BF-03: loại dự án (id danh mục) + tên hiển thị. */
+    private Integer projectTypeId;
+    private String projectTypeName;
     /**
      * Trạng thái dự án. Qua các endpoint của PM chỉ có ba giá trị được đặt:
      * ACTIVE | FULFILLED (đã hoàn thành) | CANCELLED. Dữ liệu cũ trong DB còn
@@ -31,6 +36,8 @@ public class ProjectDto {
     private String ownerPmName;
     private LocalDate startDate;
     private LocalDate endDate;
+    /** Thời điểm PM đóng dự án; null = dự án chưa đóng / đã kích hoạt lại. */
+    private OffsetDateTime closedAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
     /**

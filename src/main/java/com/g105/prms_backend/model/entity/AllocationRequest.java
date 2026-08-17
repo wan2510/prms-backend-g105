@@ -28,7 +28,7 @@ import lombok.Setter;
 /**
  * — Yêu cầu nguồn lực (allocation request). Map bảng
  * `allocation_request` (chk_ar_status). Là entity mới, không đụng entity
- * Assignment sẵn có.
+ * Allocation sẵn có.
  *
  * <p>
  * Ý nghĩa nghiệp vụ: một PM cần thêm người cho dự án của mình thì tạo ra
@@ -36,7 +36,7 @@ import lombok.Setter;
  * kỹ năng gì, trong khoảng thời gian nào, chiếm bao nhiêu phần trăm công
  * suất". Bản ghi là hồ sơ theo dõi cả cuộc thương lượng giữa PM và TEAM_LEAD,
  * chứ không phải kết quả cuối cùng — kết quả (người thực sự được gắn vào dự
- * án) nằm ở bảng `allocation` (entity {@link Assignment}).
+ * án) nằm ở bảng `allocation` (entity {@link Allocation}).
  *
  * <p>
  * Vòng đời (theo AllocationRequestService, khớp chk_ar_status):
@@ -73,15 +73,32 @@ public class AllocationRequest {
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 
-    /** Task cụ thể cần người (tuỳ chọn). */
+    /** Task cụ thể cần người (tuỳ chọn, dữ liệu cũ). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "task_id")
     private Task task;
 
+    /**
+     * Cột mốc (milestone) của dự án mà yêu cầu nguồn lực này phục vụ (tuỳ chọn).
+     * Yêu cầu nguồn lực gắn vào DỰ ÁN; milestone/scope chỉ để nêu rõ phần việc
+     * cần người. Nullable; ddl-auto tự thêm cột milestone_id.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "milestone_id")
+    private ProjectMilestone milestone;
+
+    /**
+     * Hạng mục phạm vi (scope item) của dự án mà yêu cầu phục vụ (tuỳ chọn).
+     * Nullable; ddl-auto tự thêm cột scope_id.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "scope_id")
+    private ProjectScope scope;
+
     /** PM đứng tên yêu cầu; là người duy nhất được sửa/huỷ/duyệt bản ghi này. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "requested_by_pm_id", nullable = false)
-    private StaffMember requestedByPm;
+    private Staff requestedByPm;
 
     /**
      * Ứng viên do TL đề xuất. Null khi yêu cầu mới tạo và chưa có TL nào chọn
@@ -89,12 +106,12 @@ public class AllocationRequest {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "requested_staff_id")
-    private StaffMember requestedStaff;
+    private Staff requestedStaff;
 
     /** TL đã xử lý yêu cầu. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by_tl_id")
-    private StaffMember reviewedByTl;
+    private Staff reviewedByTl;
 
     /** Vị trí công việc cần tuyển cho dự án (tra từ danh mục job_position). */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -110,7 +127,7 @@ public class AllocationRequest {
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "allocation_request_skill", joinColumns = @JoinColumn(name = "allocation_request_id"), inverseJoinColumns = @JoinColumn(name = "skill_id"))
     @Builder.Default
-    private Set<Skillset> requiredSkills = new HashSet<>();
+    private Set<SkillSet> requiredSkills = new HashSet<>();
 
     /** Số người cần cho vị trí này; mặc định 1 nếu PM không nhập. */
     @Column(name = "quantity", nullable = false)
@@ -156,6 +173,21 @@ public class AllocationRequest {
      */
     @Column(name = "conflict_id")
     private Long conflictId;
+
+    /**
+     * Khoá GOM NHÓM các yêu cầu con sinh ra từ CÙNG MỘT lần PM tạo (một yêu cầu
+     * nhiều vị trí × nhiều người được tách thành nhiều bản ghi 1-người). Tất cả bản
+     * ghi con chia sẻ groupId = id của bản ghi con đầu tiên. Nhờ đó RM xem được cả
+     * "giỏ" ứng viên của một yêu cầu và hệ thống ĐẾM số lượng tuyển theo trạng thái
+     * (requested/approved/proposed/rejected/remaining) trong từng nhóm+vị trí.
+     * Nullable cho dữ liệu cũ; ddl-auto tự thêm cột.
+     */
+    @Column(name = "group_id")
+    private Long groupId;
+
+    /** Số thứ tự VỊ TRÍ trong nhóm (mỗi "dòng nhu cầu" của PM là một vị trí). */
+    @Column(name = "position_no")
+    private Integer positionNo;
 
     /** Xoá mềm: yêu cầu bị ẩn khỏi mọi danh sách nhưng vẫn giữ để truy vết. */
     @Column(name = "is_deleted", nullable = false)

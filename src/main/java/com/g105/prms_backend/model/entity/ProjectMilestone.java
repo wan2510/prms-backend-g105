@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * SCR-29 / UC-21 — Milestone của một Project (Planning List, PM quản lý).
+ * SCR-29 / UC-21 — ProjectMilestone của một Project (Planning List, PM quản lý).
  *
  * Bảng `milestone` KHÔNG có trong PRMS_DB gốc — bổ sung additive;
  * Hibernate ddl-auto=update tự tạo. Script DDL tay có trong db/migration.
@@ -35,7 +35,7 @@ import lombok.Setter;
  * kế hoạch. Mỗi {@link Task} có thể gắn tuỳ chọn vào một milestone để biết
  * công việc đó phục vụ mốc nào.
  *
- * <p>LƯU Ý: class tên Milestone nhưng bảng là `project_milestone`.
+ * <p>LƯU Ý: class tên ProjectMilestone nhưng bảng là `project_milestone`.
  */
 @Entity
 @Table(name = "project_milestone")
@@ -44,7 +44,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Milestone {
+public class ProjectMilestone {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -75,6 +75,17 @@ public class Milestone {
 
     @Column(name = "deleted", nullable = false, columnDefinition = "bit not null default 0")
     private boolean deleted;
+
+    /**
+     * BF-03 / UC-30 — đồng bộ Azure DevOps: id work item bên Azure và trạng thái
+     * sync (SYNCED | NOT_SYNCED | FAILED). Cột additive (nullable), Hibernate
+     * ddl-auto=update tự thêm. Sync là bước tự động của System khi tạo milestone.
+     */
+    @Column(name = "azure_work_item_id")
+    private Long azureWorkItemId;
+
+    @Column(name = "azure_sync_status", length = 20)
+    private String azureSyncStatus;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;

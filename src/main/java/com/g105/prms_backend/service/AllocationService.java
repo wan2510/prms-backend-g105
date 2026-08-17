@@ -1,9 +1,11 @@
 package com.g105.prms_backend.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -29,12 +31,17 @@ public class AllocationService {
     private final AssignmentRepository assignmentRepo;
     private final StaffMemberRepository staffRepo;
     private final ProjectRepository projectRepo;
+    private final EffortCalculationService effortCalc;
 
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     public List<AllocationDto> getAllocations(Long projectId, String search) {
         LocalDate now = LocalDate.now();
         String needle = (search != null && !search.isBlank()) ? search.trim().toLowerCase() : null;
+        // Đỉnh tải của mọi nhân sự trong MỘT truy vấn, tránh mỗi dòng một lần đi lại CSDL.
+        java.util.Map<Integer, java.math.BigDecimal> peaks = effortCalc.peakUtilizationOf(
+                assignmentRepo.findAll().stream().filter(x -> !x.isDeleted())
+                        .map(x -> x.getStaff().getStaffId()).distinct().collect(Collectors.toList()));
         return assignmentRepo.findAll().stream()
                 .filter(a -> !a.isDeleted())
                 .filter(a -> projectId == null || projectId.equals(a.getProject().getProjectId()))
@@ -63,6 +70,8 @@ public class AllocationService {
                             .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
                             .allocationPercent(
                                     a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
+                            .remainingPercent(remainingOf(
+                                    peaks.getOrDefault(a.getStaff().getStaffId(), java.math.BigDecimal.ZERO)))
                             .status(computedStatus)
                             .build();
                 })
@@ -70,8 +79,16 @@ public class AllocationService {
     }
 
     public List<AllocationTimelineDto> getTimeline(String startDate, String endDate) {
-        return staffRepo.findAll().stream().map(staff -> {
-            BigDecimal totalAlloc = assignmentRepo.sumAllocationByStaff(staff.getStaffId());
+        var allStaff = staffRepo.findAll();
+        LocalDate today = LocalDate.now();
+        // Đỉnh tải theo ngày, lấy một lượt cho cả danh sách. Cách cũ cộng dồn
+        // allocationPercent của mọi phân công nên một người có 4 dự án nối tiếp
+        // nhau vẫn bị báo 200% dù chưa ngày nào làm quá 50%.
+        Map<Integer, BigDecimal> peaks = effortCalc.peakUtilizationOf(
+                allStaff.stream().map(s -> s.getStaffId()).collect(Collectors.toList()));
+
+        return allStaff.stream().map(staff -> {
+            BigDecimal peak = peaks.getOrDefault(staff.getStaffId(), BigDecimal.ZERO);
 
             List<AllocationTimelineDto.AssignmentBar> bars = assignmentRepo.findActiveByStaff(staff.getStaffId())
                     .stream()
@@ -81,6 +98,8 @@ public class AllocationService {
                             .projectName(a.getProject().getProjectName())
                             .allocationPercent(
                                     a.getAllocationPercent() != null ? a.getAllocationPercent().intValue() : 0)
+                            .plannedHours(effortCalc.plannedHoursOf(
+                                    a.getAllocationPercent(), a.getStartDate(), a.getEndDate()))
                             .startDate(a.getStartDate() != null ? a.getStartDate().format(FORMATTER) : "")
                             .endDate(a.getEndDate() != null ? a.getEndDate().format(FORMATTER) : "")
                             .build())
@@ -89,7 +108,8 @@ public class AllocationService {
             return AllocationTimelineDto.builder()
                     .staffId(staff.getStaffId())
                     .staffName(staff.getFullName())
-                    .totalUtilization(totalAlloc != null ? totalAlloc.intValue() : 0)
+                    .totalUtilization(peak.setScale(0, RoundingMode.HALF_UP).intValue())
+                    .remainingPercent(remainingOf(peak))
                     .assignments(bars)
                     .build();
         }).collect(Collectors.toList());
@@ -99,5 +119,19 @@ public class AllocationService {
         return projectRepo.findAll().stream()
                 .map(p -> new ProjectLookupDto(p.getProjectId(), p.getProjectName()))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Phần công suất còn trống so với trần, tính sẵn ở backend để giao diện không
+     * phải làm phép trừ {@code 100 - used} — phép trừ đó là quy tắc nghiệp vụ và
+     * chỉ được tồn tại ở tầng service.
+     */
+    private int remainingOf(java.math.BigDecimal peak) {
+        java.math.BigDecimal left = EffortCalculationService.FULL_CAPACITY
+                .subtract(peak != null ? peak : java.math.BigDecimal.ZERO);
+        if (left.signum() < 0) {
+            left = java.math.BigDecimal.ZERO;
+        }
+        return left.setScale(0, java.math.RoundingMode.HALF_UP).intValue();
     }
 }

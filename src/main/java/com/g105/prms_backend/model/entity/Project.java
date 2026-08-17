@@ -54,7 +54,7 @@ public class Project {
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_pm_id", nullable = false)
-    private StaffMember ownerPm;
+    private Staff ownerPm;
 
     /** ACTIVE | FULFILLED | CANCELLED. */
     @Column(name = "status", nullable = false, length = 30)
@@ -87,6 +87,15 @@ public class Project {
 
     @Column(name = "end_date")
     private LocalDate endDate;
+
+    /**
+     * Thời điểm PM tự đóng dự án. Hạn hoàn thành (end_date) chỉ là dự đoán, nên PM
+     * mới là người chốt đóng dự án; cột này ghi lại lúc đóng để hiển thị. null =
+     * dự án chưa đóng (hoặc đã được kích hoạt lại). Cột additive nullable —
+     * ddl-auto=update tự thêm, không đổi schema tay.
+     */
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
 
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;

@@ -96,6 +96,12 @@ public class UpdateTaskRequest {
     @DecimalMax(value = "9999.99", message = "Số giờ kế hoạch quá lớn")
     private BigDecimal plannedHours;
 
+    /** BF-03: kỹ năng yêu cầu (id SkillSet); null = giữ nguyên. */
+    private Integer requiredSkillId;
+
+    /** BF-03: cấp bậc yêu cầu (id JobLevel); null = giữ nguyên. */
+    private Integer jobLevelId;
+
     /** Nếu true → đẩy thay đổi title/status sang Azure work item đã liên kết. */
     private boolean syncToAzure;
 }

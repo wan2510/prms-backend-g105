@@ -9,7 +9,7 @@ import lombok.Data;
 
 /**
  * Bức tranh tải của MỘT nhân sự trong một khoảng thời gian, dùng cho màn xử lý
- * xung đột, kho nguồn lực và bảng chọn ứng viên của Team Lead.
+ * xung đột, kho nguồn lực và bảng chọn ứng viên của Department Lead.
  *
  * <p>Hai chuỗi số được giữ TÁCH BẠCH và không bao giờ trộn vào nhau, vì chúng trả
  * lời hai câu hỏi khác nhau. {@code reservedSegments} trả lời "còn nhận thêm dự án

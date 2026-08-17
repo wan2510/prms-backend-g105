@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.hr.HrStaffingReportDto;
-import com.g105.prms_backend.model.entity.StaffMember;
+import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.repository.HiringRequestRepository;
 import com.g105.prms_backend.repository.SkillUpdateRequestRepository;
 import com.g105.prms_backend.repository.StaffMemberRepository;
@@ -40,7 +40,7 @@ public class HrReportService {
             throw new AppException("From date must not be later than To date", HttpStatus.BAD_REQUEST);
         }
 
-        List<StaffMember> all = staffRepo.findByDeletedFalse();
+        List<Staff> all = staffRepo.findByDeletedFalse();
 
         List<HrStaffingReportDto.StaffChange> newHires = all.stream()
                 .filter(s -> s.getActiveFrom() != null
@@ -134,7 +134,7 @@ public class HrReportService {
         return s != null ? s : "";
     }
 
-    private HrStaffingReportDto.StaffChange change(StaffMember s, LocalDate date) {
+    private HrStaffingReportDto.StaffChange change(Staff s, LocalDate date) {
         return HrStaffingReportDto.StaffChange.builder()
                 .staffId(s.getStaffId())
                 .fullName(s.getFullName())
