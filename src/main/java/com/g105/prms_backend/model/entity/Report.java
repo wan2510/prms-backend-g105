@@ -93,6 +93,24 @@ public class Report {
     @Column(name = "department_id")
     private Integer departmentId;
 
+    // ── Luồng báo cáo DOCX mới (BF-07/BF-09, additive) ──────────────────
+    /** Role NHẬN báo cáo do người gửi chọn (vd RESOURCE_MANAGER, DIRECTOR).
+     *  Quyết định loại báo cáo/template; Director vẫn là cấp duyệt cuối. */
+    @Column(name = "recipient_role", length = 30)
+    private String recipientRole;
+
+    /** Kỳ báo cáo (vd "2026-08"), nhập khi gửi. */
+    @Column(name = "report_period", length = 50)
+    private String reportPeriod;
+
+    /** Đường dẫn file .docx đã nộp (lưu trên đĩa server, DB chỉ giữ path). */
+    @Column(name = "file_path", length = 500)
+    private String filePath;
+
+    /** Đường dẫn file .pdf preview (null nếu môi trường không convert được). */
+    @Column(name = "preview_path", length = 500)
+    private String previewPath;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 

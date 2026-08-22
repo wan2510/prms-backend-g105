@@ -1,6 +1,7 @@
 package com.g105.prms_backend.service;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -12,8 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.g105.prms_backend.exception.AppException;
 import com.g105.prms_backend.model.dto.project.CreateProjectRequest;
 import com.g105.prms_backend.model.dto.project.ProjectDto;
+import com.g105.prms_backend.model.dto.project.ProjectStaffDto;
 import com.g105.prms_backend.model.dto.project.UpdateProjectRequest;
+import com.g105.prms_backend.model.entity.Allocation;
 import com.g105.prms_backend.model.entity.Project;
+import com.g105.prms_backend.model.entity.Staff;
+import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.ProjectRepository;
 import com.g105.prms_backend.repository.ProjectTypeRepository;
 
@@ -39,6 +44,8 @@ public class ProjectService {
     private final AzureDevOpsClient azureClient;
     /** BF-03: dùng để lấy tên loại dự án cho DTO. */
     private final ProjectTypeRepository projectTypeRepo;
+    /** Nguồn "ai đang tham gia dự án" — cùng truy vấn với luồng giao task (SCR-30). */
+    private final AssignmentRepository assignmentRepo;
 
     public List<ProjectDto> listMine() {
         // SCR-27: Director xem read-only TOÀN BỘ dự án; PM chỉ thấy dự án mình sở hữu.
@@ -55,6 +62,36 @@ public class ProjectService {
 
     public ProjectDto get(Long id) {
         return toDto(requireOwned(id));
+    }
+
+    /**
+     * Danh sách NHÂN SỰ đang tham gia các dự án PM sở hữu: mỗi dòng là một phân bổ
+     * chính thức (CONFIRMED/ACTIVE, sinh từ yêu cầu nguồn lực đã duyệt — cùng bộ
+     * điều kiện với luồng giao task ở SCR-30). Chỉ đọc, gom theo dự án của PM hiện
+     * tại. Một người có thể xuất hiện nhiều dòng nếu tham gia nhiều dự án/đợt.
+     */
+    public List<ProjectStaffDto> projectStaff() {
+        Integer me = currentUser.getStaff().getStaffId();
+        List<ProjectStaffDto> out = new ArrayList<>();
+        for (Project p : projectRepo.findByOwnerPm_StaffIdAndDeletedFalseOrderByCreatedAtDesc(me)) {
+            for (Allocation a : assignmentRepo.findTaskAssignableByProject(p.getProjectId())) {
+                Staff s = a.getStaff();
+                out.add(ProjectStaffDto.builder()
+                        .projectId(p.getProjectId())
+                        .projectName(p.getProjectName())
+                        .staffId(s != null ? s.getStaffId() : null)
+                        .fullName(s != null ? s.getFullName() : null)
+                        .employeeCode(s != null ? s.getEmployeeCode() : null)
+                        .jobPositionName(s != null && s.getJobPosition() != null ? s.getJobPosition().getName() : null)
+                        .jobLevelName(s != null && s.getJobLevel() != null ? s.getJobLevel().getName() : null)
+                        .allocationPercent(a.getAllocationPercent())
+                        .startDate(a.getStartDate())
+                        .endDate(a.getEndDate())
+                        .status(a.getStatus())
+                        .build());
+            }
+        }
+        return out;
     }
 
     @Transactional

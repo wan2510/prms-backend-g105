@@ -50,4 +50,18 @@ public class ReportDto {
     /** Thời điểm được xử lý; null khi chưa ai duyệt. */
     private OffsetDateTime reviewedAt;
     private OffsetDateTime createdAt;
+
+    // ── Luồng báo cáo DOCX mới ──────────────────────────────────────────
+    /** Tiêu đề báo cáo (người gửi đặt, mặc định = tên loại báo cáo). */
+    private String title;
+    /** Role nhận báo cáo (mã), vd RESOURCE_MANAGER, DIRECTOR. */
+    private String recipientRole;
+    /** Nhãn hiển thị của role nhận, vd "Resource Manager". */
+    private String recipientRoleName;
+    /** Kỳ báo cáo, vd "2026-08". */
+    private String reportPeriod;
+    /** Có file .docx đã nộp để tải về không. */
+    private boolean fileAvailable;
+    /** Có bản PDF preview do server sinh không (false ⇒ FE tự render docx). */
+    private boolean previewAvailable;
 }

@@ -79,6 +79,40 @@ public class CandidateWorkloadDto {
     /** Vì sao không chọn được / vì sao nên cân nhắc — hiển thị nguyên văn cho TL/PM. */
     private String blockReason;
 
+    // ── Điều kiện CỨNG (khớp yêu cầu về vị trí / kỹ năng / cấp bậc) ──────────
+    // Khác với công suất: đây là các ràng buộc mà một ứng viên PHẢI thoả thì mới
+    // gửi được (BE cũng re-validate ở confirm/change). available/hardBlocked ở trên
+    // là chuyện công suất; các cờ dưới đây là chuyện phù hợp yêu cầu.
+
+    /**
+     * TRUE nếu ứng viên đủ MỌI điều kiện cứng (đúng vị trí + đủ kỹ năng + đạt cấp
+     * bậc tối thiểu). eligible = false ⇒ TL không gửi được người này (UI khoá, BE
+     * cũng từ chối ở confirm/change).
+     */
+    private boolean eligible;
+
+    /** Lý do KHÔNG đủ điều kiện (điều kiện cứng đầu tiên vi phạm); null nếu eligible. */
+    private String eligibilityReason;
+
+    /** Ứng viên có đúng Vị trí công việc yêu cầu không (true nếu yêu cầu không chỉ định vị trí). */
+    private boolean positionMatch;
+
+    /** Ứng viên có ĐỦ tất cả kỹ năng bắt buộc không (true nếu yêu cầu không đòi kỹ năng). */
+    private boolean skillMatch;
+
+    /** Danh sách kỹ năng bắt buộc mà ứng viên còn THIẾU (rỗng nếu đủ). */
+    private List<String> missingSkillNames;
+
+    /** Ứng viên có ĐẠT cấp bậc tối thiểu yêu cầu không (sort_order >=). true nếu không đòi cấp bậc. */
+    private boolean levelMatch;
+
+    /**
+     * Ứng viên có cấp bậc CAO HƠN yêu cầu không (over-qualified). Chỉ để HIỂN THỊ
+     * (theo chính sách "cấp bậc tối thiểu" hiện hành, người cao hơn VẪN eligible) —
+     * giúp TL cân nhắc tránh lãng phí nhân sự cấp cao cho việc cấp thấp.
+     */
+    private boolean levelExceeds;
+
     /** Các nhiệm vụ đang chồng lịch với khoảng thời gian của yêu cầu. */
     private List<BusyItem> busyItems;
 

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.g105.prms_backend.model.dto.project.CreateProjectRequest;
 import com.g105.prms_backend.model.dto.project.ProjectDto;
+import com.g105.prms_backend.model.dto.project.ProjectStaffDto;
 import com.g105.prms_backend.model.dto.project.UpdateProjectRequest;
 import com.g105.prms_backend.service.ProjectService;
 
@@ -36,6 +37,12 @@ public class ProjectController {
     @PreAuthorize("hasAnyRole('PROJECT_MANAGER','DIRECTOR')")
     public List<ProjectDto> list() {
         return svc.listMine();
+    }
+
+    /** Nhân sự đang tham gia các dự án PM sở hữu (phân bổ chính thức CONFIRMED/ACTIVE). */
+    @GetMapping("/staff")
+    public List<ProjectStaffDto> projectStaff() {
+        return svc.projectStaff();
     }
 
     @GetMapping("/{id}")

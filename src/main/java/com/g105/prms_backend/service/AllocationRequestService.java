@@ -138,8 +138,6 @@ public class AllocationRequestService {
         // để TL không bao giờ nhận được một yêu cầu lệch timeline.
         validateWindow(req.getStartDate(), req.getEndDate(), project, task);
 
-        Set<SkillSet> defaultSkills = resolveSkills(req.getSkillIds());
-
         // Chuẩn hoá về danh sách "dòng nhu cầu". API cũ (1 vị trí) vẫn chạy nguyên vẹn:
         // nếu FE không gửi `lines` thì dựng 1 dòng từ các trường cấp cao.
         List<CreateAllocationRequestReq.PositionLine> lines = new ArrayList<>();
@@ -178,12 +176,26 @@ public class AllocationRequestService {
         int positionNo = 0;
         for (CreateAllocationRequestReq.PositionLine line : lines) {
             positionNo++;
-            JobPosition jobPosition = line.getJobPositionId() != null
-                    ? jobPositionRepo.findById(line.getJobPositionId()).orElse(null) : null;
-            JobLevel jobLevel = line.getJobLevelId() != null
-                    ? jobLevelRepo.findById(line.getJobLevelId()).orElse(null) : null;
-            Set<SkillSet> skillPool = (line.getSkillIds() != null && !line.getSkillIds().isEmpty())
-                    ? resolveSkills(line.getSkillIds()) : defaultSkills;
+            // Ràng buộc BẮT BUỘC theo nghiệp vụ: mỗi vị trí phải khai đủ Vị trí công
+            // việc + Cấp bậc + ít nhất một Kỹ năng. Enforce ở BE (không chỉ FE) để
+            // client gọi API tay cũng không lách được — thiếu là 400 kèm lý do rõ.
+            // Kỹ năng của dòng: dùng riêng của dòng, nếu trống thì kế thừa kỹ năng chung.
+            List<Integer> effSkillIds = (line.getSkillIds() != null && !line.getSkillIds().isEmpty())
+                    ? line.getSkillIds() : req.getSkillIds();
+            if (line.getJobPositionId() == null) {
+                throw new AppException("Mỗi vị trí phải chọn Vị trí công việc.", HttpStatus.BAD_REQUEST);
+            }
+            if (line.getJobLevelId() == null) {
+                throw new AppException("Mỗi vị trí phải chọn Cấp bậc yêu cầu.", HttpStatus.BAD_REQUEST);
+            }
+            if (effSkillIds == null || effSkillIds.isEmpty()) {
+                throw new AppException("Mỗi vị trí yêu cầu ít nhất một kỹ năng bắt buộc.", HttpStatus.BAD_REQUEST);
+            }
+            JobPosition jobPosition = jobPositionRepo.findById(line.getJobPositionId())
+                    .orElseThrow(() -> new AppException("Vị trí công việc không tồn tại", HttpStatus.BAD_REQUEST));
+            JobLevel jobLevel = jobLevelRepo.findById(line.getJobLevelId())
+                    .orElseThrow(() -> new AppException("Cấp bậc yêu cầu không tồn tại", HttpStatus.BAD_REQUEST));
+            Set<SkillSet> skillPool = resolveSkillsStrict(effSkillIds);
             // TỰ ĐỊNH TUYẾN: PM không còn chọn TL. Hệ thống tìm phòng ban phụ trách
             // đúng Vị trí của dòng nhu cầu rồi đưa yêu cầu về TL của phòng ban đó.
             // Nếu chưa có phòng ban khớp (hoặc nhiều phòng ban), để null — findForTl
@@ -273,17 +285,28 @@ public class AllocationRequestService {
         // Khoảng thời gian mới vẫn phải nằm trong timeline task/dự án — như lúc tạo.
         validateWindow(req.getStartDate(), req.getEndDate(), ar.getProject(), task);
 
+        // Sửa cũng phải giữ đủ ràng buộc như lúc tạo: Vị trí + Cấp bậc + ≥1 Kỹ năng.
+        if (req.getJobPositionId() == null) {
+            throw new AppException("Phải chọn Vị trí công việc.", HttpStatus.BAD_REQUEST);
+        }
+        if (req.getJobLevelId() == null) {
+            throw new AppException("Phải chọn Cấp bậc yêu cầu.", HttpStatus.BAD_REQUEST);
+        }
+        if (req.getSkillIds() == null || req.getSkillIds().isEmpty()) {
+            throw new AppException("Yêu cầu ít nhất một kỹ năng bắt buộc.", HttpStatus.BAD_REQUEST);
+        }
+
         ar.setTask(task);
         ar.setMilestone(resolveMilestone(req.getMilestoneId(), ar.getProject().getProjectId()));
         ar.setScope(resolveScope(req.getScopeId(), ar.getProject().getProjectId()));
-        JobPosition newJobPosition = req.getJobPositionId() != null
-                ? jobPositionRepo.findById(req.getJobPositionId()).orElse(null) : null;
+        JobPosition newJobPosition = jobPositionRepo.findById(req.getJobPositionId())
+                .orElseThrow(() -> new AppException("Vị trí công việc không tồn tại", HttpStatus.BAD_REQUEST));
         ar.setJobPosition(newJobPosition);
         // Định tuyến lại TL theo VỊ TRÍ mới (PM không còn chỉ định TL bằng tay).
         ar.setReviewedByTl(routeTeamLead(newJobPosition));
-        ar.setJobLevel(req.getJobLevelId() != null
-                ? jobLevelRepo.findById(req.getJobLevelId()).orElse(null) : null);
-        ar.setRequiredSkills(new HashSet<>(resolveSkills(req.getSkillIds())));
+        ar.setJobLevel(jobLevelRepo.findById(req.getJobLevelId())
+                .orElseThrow(() -> new AppException("Cấp bậc yêu cầu không tồn tại", HttpStatus.BAD_REQUEST)));
+        ar.setRequiredSkills(new HashSet<>(resolveSkillsStrict(req.getSkillIds())));
         ar.setEffortPercent(effort);
         ar.setStartDate(req.getStartDate());
         ar.setEndDate(req.getEndDate());
@@ -331,11 +354,17 @@ public class AllocationRequestService {
         Staff tl = currentUser.getStaff();
         AllocationRequest ar = getActive(id);
         requireAssignedTl(ar, tl);
-        // Chỉ hiển thị ứng viên KHỚP Vị trí / Kỹ năng / Level của yêu cầu — TL không
-        // chọn nhầm người sai vị trí, thiếu kỹ năng hay dưới cấp bậc yêu cầu.
+        // HIỂN THỊ TẤT CẢ nhân sự STAFF trong team, KÈM cờ eligibility (đủ/không đủ
+        // điều kiện về vị trí/kỹ năng/cấp bậc) — thay vì lọc bỏ người không đủ. FE
+        // tách 2 nhóm: người phù hợp (chọn được) và người không đủ (khoá + nêu lý do),
+        // để TL hiểu VÌ SAO không chọn được thay vì thấy họ biến mất. BE vẫn re-validate
+        // ở confirm/change (assertEligible) nên không thể lách. Sắp người ĐỦ ĐIỀU KIỆN
+        // và còn công suất lên đầu cho dễ chọn.
         return staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
-                .filter(s -> isEligible(s, ar))
                 .map(s -> workloadOf(s, ar))
+                .sorted(java.util.Comparator
+                        .comparing(CandidateWorkloadDto::isEligible).reversed()
+                        .thenComparing(CandidateWorkloadDto::isAvailable, java.util.Comparator.reverseOrder()))
                 .collect(Collectors.toList());
     }
 
@@ -421,15 +450,12 @@ public class AllocationRequestService {
     }
 
     /**
-     * Ứng viên có KHỚP yêu cầu về Vị trí / Kỹ năng / Level không (dùng để lọc danh
-     * sách ứng viên, không ném lỗi). Quy tắc:
+     * Quy tắc KHỚP yêu cầu (Vị trí / Kỹ năng / Level), dùng cho cả hiển thị (workloadOf)
+     * lẫn chặn cứng (assertEligible ở confirm/change):
      *  - Vị trí (job position): phải trùng đúng vị trí yêu cầu (nếu yêu cầu có chỉ định).
      *  - Kỹ năng: ứng viên phải có TẤT CẢ kỹ năng bắt buộc của yêu cầu.
      *  - Level: cấp bậc ứng viên phải ĐẠT TỐI THIỂU cấp bậc yêu cầu (sort_order >=).
      */
-    private boolean isEligible(Staff candidate, AllocationRequest ar) {
-        return eligibilityError(candidate, ar) == null;
-    }
 
     /** Ném lỗi 400 nếu ứng viên không khớp Vị trí / Kỹ năng / Level yêu cầu. */
     private void assertEligible(Staff candidate, AllocationRequest ar) {
@@ -967,6 +993,26 @@ public class AllocationRequestService {
     }
 
     /**
+     * Như {@link #resolveSkills} nhưng CHẶT: mọi id phải tồn tại, gặp id lạ thì ném
+     * 400 thay vì bỏ qua âm thầm. Dùng khi tạo/sửa yêu cầu — kỹ năng bắt buộc là dữ
+     * liệu nghiệp vụ, gửi id sai (client gọi API tay) phải bị từ chối chứ không được
+     * lặng lẽ lưu một yêu cầu thiếu kỹ năng so với điều PM khai.
+     */
+    private Set<SkillSet> resolveSkillsStrict(List<Integer> ids) {
+        Set<SkillSet> out = new HashSet<>();
+        if (ids != null) {
+            for (Integer sid : ids) {
+                if (sid != null) {
+                    SkillSet sk = skillsetRepo.findById(sid).orElseThrow(() ->
+                            new AppException("Kỹ năng bắt buộc không tồn tại (id " + sid + ")", HttpStatus.BAD_REQUEST));
+                    out.add(sk);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
      * TỰ ĐỊNH TUYẾN Team Lead theo Vị trí công việc của yêu cầu (thay cơ chế PM chỉ
      * định TL). Tìm phòng ban có {@code jobPosition} khớp; nếu ĐÚNG MỘT phòng ban có
      * teamLead thì trả về TL đó (để hiển thị "TL được định tuyến" ngay và lọc hộp
@@ -1116,6 +1162,37 @@ public class AllocationRequestService {
                     + "— chọn người này sẽ tạo xung đột phân bổ cần RM/Director xử lý";
         }
 
+        // Điều kiện CỨNG (vị trí/kỹ năng/cấp bậc) — tách riêng khỏi công suất để FE
+        // hiển thị "Kỹ năng: đạt/thiếu", "Cấp bậc: đạt" và khoá người không đủ.
+        boolean positionMatch = ar.getJobPosition() == null
+                || (s.getJobPosition() != null
+                    && ar.getJobPosition().getJobPositionId().equals(s.getJobPosition().getJobPositionId()));
+        List<String> missingSkills = new ArrayList<>();
+        if (ar.getRequiredSkills() != null && !ar.getRequiredSkills().isEmpty()) {
+            Set<Integer> have = s.getSkills() == null ? Set.of()
+                    : s.getSkills().stream().map(SkillSet::getSkillsetId).collect(Collectors.toSet());
+            missingSkills = ar.getRequiredSkills().stream()
+                    .filter(rs -> !have.contains(rs.getSkillsetId()))
+                    .map(SkillSet::getName)
+                    .collect(Collectors.toList());
+        }
+        boolean skillMatch = missingSkills.isEmpty();
+        boolean levelMatch = true;
+        boolean levelExceeds = false;
+        if (ar.getJobLevel() != null) {
+            if (s.getJobLevel() == null) {
+                levelMatch = false;
+            } else {
+                int candRank = s.getJobLevel().getSortOrder();
+                int needRank = ar.getJobLevel().getSortOrder();
+                levelMatch = candRank >= needRank; // chính sách "cấp bậc tối thiểu" (giữ nguyên)
+                levelExceeds = candRank > needRank; // cao hơn yêu cầu — chỉ để hiển thị
+            }
+        }
+        // Lý do không đủ điều kiện dùng chung eligibilityError() để câu chữ khớp
+        // với thông báo BE ném ra khi TL cố gửi người không hợp lệ.
+        String eligibilityReason = eligibilityError(s, ar);
+
         return CandidateWorkloadDto.builder()
                 .hardBlocked(sameProjectOverlap)
                 .staffId(s.getStaffId())
@@ -1129,6 +1206,13 @@ public class AllocationRequestService {
                 .projectedPercent(display(cap.totalPercent()))
                 .available(block == null)
                 .blockReason(block)
+                .eligible(eligibilityReason == null)
+                .eligibilityReason(eligibilityReason)
+                .positionMatch(positionMatch)
+                .skillMatch(skillMatch)
+                .missingSkillNames(missingSkills)
+                .levelMatch(levelMatch)
+                .levelExceeds(levelExceeds)
                 .busyItems(busy)
                 .build();
     }
