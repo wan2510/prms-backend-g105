@@ -45,6 +45,9 @@ dependencies {
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
 
+    // Excel import/export (UC-13 Export new-staff accounts, UC-14 Import staff)
+    implementation("org.apache.poi:poi-ooxml:5.2.5")
+
     // JWT
     implementation("io.jsonwebtoken:jjwt-api:0.11.5")
     runtimeOnly("io.jsonwebtoken:jjwt-impl:0.11.5")

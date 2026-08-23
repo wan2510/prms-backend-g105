@@ -1,37 +1,73 @@
 package com.g105.prms_backend.controller;
 
-import com.g105.prms_backend.dto.admin.*;
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.g105.prms_backend.model.dto.admin.DictionaryItemDto;
+import com.g105.prms_backend.model.dto.admin.DictionaryRequest;
 import com.g105.prms_backend.service.DictionaryService;
+
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.*;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
-import java.util.List;
-import java.util.UUID;
+
 
 @RestController
-@RequestMapping("/api/admin/job-positions")
+@RequestMapping("/api/dictionaries/job-positions")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
 public class JobPositionController {
+
     private final DictionaryService svc;
 
     @GetMapping
-    public List<DictionaryItemDto> getAll() { return svc.getJobPositions(); }
+    @PreAuthorize("""
+        hasAnyRole(
+            'ADMIN',
+            'HR',
+            'RESOURCE_MANAGER',
+            'PROJECT_MANAGER',
+            'TEAM_LEAD'
+        )
+    """)
+    public List<DictionaryItemDto> getAll() {
+        return svc.getJobPositions();
+    }
 
     @PostMapping
-    public ResponseEntity<DictionaryItemDto> create(@Valid @RequestBody DictionaryRequest req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(svc.createJobPosition(req));
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DictionaryItemDto> create(
+            @Valid @RequestBody DictionaryRequest req) {
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(svc.createJobPosition(req));
     }
 
     @PutMapping("/{id}")
-    public DictionaryItemDto update(@PathVariable UUID id, @Valid @RequestBody DictionaryRequest req) {
+    @PreAuthorize("hasRole('ADMIN')")
+    public DictionaryItemDto update(
+            @PathVariable Integer id,
+            @Valid @RequestBody DictionaryRequest req) {
+
         return svc.updateJobPosition(id, req);
     }
 
     @PatchMapping("/{id}/toggle")
-    public ResponseEntity<Void> toggle(@PathVariable UUID id) {
-        svc.toggleJobPosition(id); return ResponseEntity.ok().build();
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> toggle(
+            @PathVariable Integer id) {
+
+        svc.toggleJobPosition(id);
+        return ResponseEntity.ok().build();
     }
 }

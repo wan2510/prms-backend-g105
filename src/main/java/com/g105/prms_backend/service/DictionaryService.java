@@ -1,18 +1,28 @@
 package com.g105.prms_backend.service;
 
-import com.g105.prms_backend.dto.admin.*;
-import com.g105.prms_backend.entity.*;
-import com.g105.prms_backend.exception.AppException;
-import com.g105.prms_backend.repository.*;
-import lombok.RequiredArgsConstructor;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.stream.Collectors;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
-import java.util.List;
-import java.util.UUID;
-import java.util.stream.Collectors;
+import com.g105.prms_backend.exception.AppException;
+import com.g105.prms_backend.model.dto.admin.DictionaryItemDto;
+import com.g105.prms_backend.model.dto.admin.DictionaryRequest;
+import com.g105.prms_backend.model.entity.JobLevel;
+import com.g105.prms_backend.model.entity.JobPosition;
+import com.g105.prms_backend.model.entity.ProjectType;
+import com.g105.prms_backend.model.entity.ReportType;
+import com.g105.prms_backend.model.entity.SkillSet;
+import com.g105.prms_backend.repository.JobLevelRepository;
+import com.g105.prms_backend.repository.JobPositionRepository;
+import com.g105.prms_backend.repository.ProjectTypeRepository;
+import com.g105.prms_backend.repository.ReportTypeRepository;
+import com.g105.prms_backend.repository.SkillsetRepository;
+
+import lombok.RequiredArgsConstructor;
 
 @Service @RequiredArgsConstructor
 public class DictionaryService {
@@ -48,7 +58,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public DictionaryItemDto updateJobPosition(UUID id, DictionaryRequest req) {
+    public DictionaryItemDto updateJobPosition(Integer id, DictionaryRequest req) {
         var e = jobPositionRepo.findById(id)
             .orElseThrow(() -> new AppException("JobPosition not found", HttpStatus.NOT_FOUND));
         e.setName(req.getName()); e.setDescription(req.getDescription());
@@ -60,14 +70,14 @@ public class DictionaryService {
     }
 
     @Transactional
-    public void toggleJobPosition(UUID id) {
+    public void toggleJobPosition(Integer id) {
         var e = jobPositionRepo.findById(id)
             .orElseThrow(() -> new AppException("JobPosition not found", HttpStatus.NOT_FOUND));
         e.setActive(!e.isActive()); e.setUpdatedAt(OffsetDateTime.now());
         jobPositionRepo.save(e);
     }
 
-    // ── Skillset ─────────────────────────────────────────
+    // ── SkillSet ─────────────────────────────────────────
 
     public List<DictionaryItemDto> getSkillsets() {
         return skillsetRepo.findByActiveTrueOrderByName().stream()
@@ -82,7 +92,7 @@ public class DictionaryService {
     public DictionaryItemDto createSkillset(DictionaryRequest req) {
         if (skillsetRepo.existsByCode(req.getCode()))
             throw new AppException("Code already exists: " + req.getCode(), HttpStatus.CONFLICT);
-        var e = Skillset.builder()
+        var e = SkillSet.builder()
             .code(req.getCode()).name(req.getName()).description(req.getDescription()).build();
         e.prePersist();
         var saved = skillsetRepo.save(e);
@@ -92,7 +102,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public DictionaryItemDto updateSkillset(UUID id, DictionaryRequest req) {
+    public DictionaryItemDto updateSkillset(Integer id, DictionaryRequest req) {
         var e = skillsetRepo.findById(id)
             .orElseThrow(() -> new AppException("Skillset not found", HttpStatus.NOT_FOUND));
         e.setName(req.getName()); e.setDescription(req.getDescription());
@@ -104,7 +114,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public void toggleSkillset(UUID id) {
+    public void toggleSkillset(Integer id) {
         var e = skillsetRepo.findById(id)
             .orElseThrow(() -> new AppException("Skillset not found", HttpStatus.NOT_FOUND));
         e.setActive(!e.isActive()); e.setUpdatedAt(OffsetDateTime.now());
@@ -115,9 +125,10 @@ public class DictionaryService {
 
     public List<DictionaryItemDto> getJobLevels() {
         return jobLevelRepo.findAllByOrderBySortOrderAsc().stream()
+            .filter(JobLevel::isActive)
             .map(e -> DictionaryItemDto.builder()
                 .id(e.getJobLevelId()).code(e.getCode()).name(e.getName())
-                .description(e.getDescription()).sortOrder(e.getSortOrder())
+                .description(e.getDescription()).sortOrder(e.getSortOrder()).active(e.isActive())
                 .createdAt(e.getCreatedAt()).updatedAt(e.getUpdatedAt()).build())
             .collect(Collectors.toList());
     }
@@ -128,7 +139,7 @@ public class DictionaryService {
             throw new AppException("Code already exists: " + req.getCode(), HttpStatus.CONFLICT);
         var e = JobLevel.builder()
             .code(req.getCode()).name(req.getName()).description(req.getDescription())
-            .sortOrder(req.getSortOrder() != null ? req.getSortOrder() : (short) 0).build();
+            .sortOrder(req.getSortOrder() != null ? req.getSortOrder() : 0).build();
         e.prePersist();
         var saved = jobLevelRepo.save(e);
         return DictionaryItemDto.builder().id(saved.getJobLevelId()).code(saved.getCode())
@@ -137,7 +148,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public DictionaryItemDto updateJobLevel(UUID id, DictionaryRequest req) {
+    public DictionaryItemDto updateJobLevel(Integer id, DictionaryRequest req) {
         var e = jobLevelRepo.findById(id)
             .orElseThrow(() -> new AppException("JobLevel not found", HttpStatus.NOT_FOUND));
         e.setName(req.getName()); e.setDescription(req.getDescription());
@@ -149,12 +160,13 @@ public class DictionaryService {
             .createdAt(saved.getCreatedAt()).updatedAt(saved.getUpdatedAt()).build();
     }
 
-    // JobLevel không có is_active — xóa hẳn (nhưng chỉ khi không có FK reference)
     @Transactional
-    public void deleteJobLevel(UUID id) {
-        if (!jobLevelRepo.existsById(id))
-            throw new AppException("JobLevel not found", HttpStatus.NOT_FOUND);
-        jobLevelRepo.deleteById(id);
+    public void deleteJobLevel(Integer id) {
+        var e = jobLevelRepo.findById(id)
+            .orElseThrow(() -> new AppException("JobLevel not found", HttpStatus.NOT_FOUND));
+        e.setActive(false);
+        e.setUpdatedAt(OffsetDateTime.now());
+        jobLevelRepo.save(e);
     }
 
     // ── ProjectType ───────────────────────────────────────
@@ -182,7 +194,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public DictionaryItemDto updateProjectType(UUID id, DictionaryRequest req) {
+    public DictionaryItemDto updateProjectType(Integer id, DictionaryRequest req) {
         var e = projectTypeRepo.findById(id)
             .orElseThrow(() -> new AppException("ProjectType not found", HttpStatus.NOT_FOUND));
         e.setName(req.getName()); e.setDescription(req.getDescription());
@@ -194,7 +206,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public void toggleProjectType(UUID id) {
+    public void toggleProjectType(Integer id) {
         var e = projectTypeRepo.findById(id)
             .orElseThrow(() -> new AppException("ProjectType not found", HttpStatus.NOT_FOUND));
         e.setActive(!e.isActive()); e.setUpdatedAt(OffsetDateTime.now());
@@ -226,7 +238,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public DictionaryItemDto updateReportType(UUID id, DictionaryRequest req) {
+    public DictionaryItemDto updateReportType(Integer id, DictionaryRequest req) {
         var e = reportTypeRepo.findById(id)
             .orElseThrow(() -> new AppException("ReportType not found", HttpStatus.NOT_FOUND));
         e.setName(req.getName()); e.setDescription(req.getDescription());
@@ -238,7 +250,7 @@ public class DictionaryService {
     }
 
     @Transactional
-    public void toggleReportType(UUID id) {
+    public void toggleReportType(Integer id) {
         var e = reportTypeRepo.findById(id)
             .orElseThrow(() -> new AppException("ReportType not found", HttpStatus.NOT_FOUND));
         e.setActive(!e.isActive()); e.setUpdatedAt(OffsetDateTime.now());
