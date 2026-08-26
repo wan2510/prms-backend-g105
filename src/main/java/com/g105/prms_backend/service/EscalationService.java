@@ -211,9 +211,18 @@ public class EscalationService {
         // "[Phương án cuối] Director quyết định: <phương án>" để mọi role liên quan thấy.
         Conflict c = saved.getConflictCase();
         conflictService.applyFinalDecision(c, type, "DIRECTOR", currentStaff(), decisionText);
-        // Đóng luôn vụ việc xung đột: Director đã chốt phương án cuối. Role liên quan nhận
-        // phương án này trên màn conflict/resolve-ways và tự điều chỉnh cho phù hợp.
-        c.setStatus("CLOSED");
+        // KHÔNG đóng vụ việc xung đột ở đây. Director chỉ CHỐT HƯỚNG XỬ LÝ (Final
+        // Decision) — việc thực thi (thay người / điều chỉnh % / điều chỉnh timeline)
+        // vẫn thuộc về RM. Trả conflict về trạng thái ANALYSING (đang xử lý) với
+        // finalDecisionType đã khoá: RM sửa trực tiếp trên CHÍNH vụ việc này, và khi
+        // tải thực tế về ≤ ngưỡng thì revaluateOverAllocation TỰ ĐÓNG vụ việc.
+        //
+        // Vì sao KHÔNG set CLOSED: nhân sự vẫn đang quá tải tại thời điểm Director chốt
+        // (phân bổ chưa được sửa). Nếu đóng ngay, lần rescan over-allocation kế tiếp sẽ
+        // không thấy vụ việc MỞ nào nên đẻ ra một conflict MỚI cho cùng nhân sự — đúng
+        // bug #12 → #13. ANALYSING được checkAndCreateConflictCase coi là "đang mở" nên
+        // chặn được việc nhân bản.
+        c.setStatus("ANALYSING");
         c.setUpdatedAt(OffsetDateTime.now());
         conflictRepo.save(c);
 

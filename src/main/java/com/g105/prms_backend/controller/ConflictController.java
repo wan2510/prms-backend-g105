@@ -50,8 +50,28 @@ public class ConflictController {
     // SCR-27 "List Resolve Way" — cùng nhóm quyền xem với UC-32.
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
-    public ConflictCaseDto detail(@PathVariable Long id) { 
-        return svc.detail(id); 
+    public ConflictCaseDto detail(@PathVariable Long id) {
+        return svc.detail(id);
+    }
+
+    /**
+     * Id các phương án Director đã bỏ phiếu Tán thành trong vụ việc — để mọi role thấy
+     * "Giám đốc đã chọn" ngay khi Director vote (chưa cần Ban hành phán quyết ràng buộc).
+     */
+    @GetMapping("/{id}/director-approved")
+    @PreAuthorize("hasAnyRole('RESOURCE_MANAGER','PROJECT_MANAGER','TEAM_LEAD','HR','DIRECTOR')")
+    public List<Long> directorApproved(@PathVariable Long id) {
+        return svc.directorApprovedProposalIds(id);
+    }
+
+    /**
+     * Dữ liệu điền sẵn cho phiếu Hiring Request (Dự án / Vị trí / Level / Skill) khi RM
+     * chốt phương án "tuyển nhân sự ngoài" — lấy từ đơn allocation request của nhân sự.
+     */
+    @GetMapping("/{id}/hiring-prefill")
+    @PreAuthorize("hasRole('RESOURCE_MANAGER')")
+    public java.util.Map<String, Object> hiringPrefill(@PathVariable Long id) {
+        return svc.hiringPrefill(id);
     }
 
     /**

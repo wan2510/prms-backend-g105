@@ -231,9 +231,12 @@ public class EvaluationScheduleService {
             throw new AppException("Bạn chỉ có thể ghi kết quả cho lịch do chính mình gửi",
                     HttpStatus.FORBIDDEN);
         }
-        //the staff member must have accepted the schedule
-        if (!HrStatus.is(s.getStatus(), HrStatus.SCHEDULE_ACCEPTED)) {
-            throw new AppException("Nhân viên chưa xác nhận lịch đánh giá này.",
+        // Staff không còn bước xác nhận lịch (lịch do TL đặt là bắt buộc), nên TL được
+        // ghi kết quả ngay khi lịch còn hiệu lực — PENDING (mới gửi) hoặc ACCEPTED (dữ
+        // liệu cũ). Chỉ chặn khi lịch đã thu hồi (CANCELLED) hoặc đã có kết quả (COMPLETED).
+        if (!HrStatus.is(s.getStatus(), HrStatus.SCHEDULE_PENDING)
+                && !HrStatus.is(s.getStatus(), HrStatus.SCHEDULE_ACCEPTED)) {
+            throw new AppException("Lịch đánh giá này không còn hiệu lực để ghi kết quả.",
                     HttpStatus.CONFLICT);
         }
 

@@ -3,7 +3,10 @@ package com.g105.prms_backend.service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,13 +33,16 @@ import com.g105.prms_backend.model.dto.conflict.RespondProposalRequest;
 import com.g105.prms_backend.model.dto.effort.StaffAllocationCalendarDto;
 import com.g105.prms_backend.model.dto.effort.StaffEffortTimelineDto;
 import com.g105.prms_backend.model.entity.Account;
+import com.g105.prms_backend.model.entity.AllocationRequest;
 import com.g105.prms_backend.model.entity.AuditLog;
 import com.g105.prms_backend.model.entity.Conflict;
 import com.g105.prms_backend.model.entity.EscalationCase;
 import com.g105.prms_backend.model.entity.ResolutionProposal;
 import com.g105.prms_backend.model.entity.ResolveWay;
+import com.g105.prms_backend.model.entity.SkillSet;
 import com.g105.prms_backend.model.entity.Staff;
 import com.g105.prms_backend.model.entity.Vote;
+import com.g105.prms_backend.repository.AllocationRequestRepository;
 import com.g105.prms_backend.repository.AssignmentRepository;
 import com.g105.prms_backend.repository.AuditLogRepository;
 import com.g105.prms_backend.repository.ConflictCaseRepository;
@@ -66,6 +72,8 @@ public class ConflictService {
     private final ResolveWayRepository resolveWayRepo;     // SCR-36
     private final EscalationCaseRepository escalationRepo; // đưa vụ việc về RM sau khi Director quyết
     private final EffortCalculationService effortCalc;     // nguồn duy nhất của mọi con số tải
+    private final AllocationRequestRepository allocReqRepo; // prefill Hiring Request từ đơn phân bổ
+    private final WorkingDayService workingDay;             // quy đổi %phân bổ ↔ số giờ kế hoạch
 
     private static final Set<String> VALID_CONFLICT_TYPES = Set.of(
         "OVER_ALLOCATION", "SCHEDULE_OVERLAP", "SKILL_MISMATCH", "LEAVE_CONFLICT", "OTHER");
@@ -135,6 +143,69 @@ public class ConflictService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Id các phương án mà một người có role DIRECTOR đã bỏ phiếu TÁN THÀNH (APPROVE)
+     * trong vụ việc. Dùng để mọi role (RM/PM/TL/HR) thấy được "Giám đốc đã chọn" NGAY
+     * khi Director vote — chưa cần Director "Ban hành phán quyết ràng buộc" (Final
+     * Decision). Role của người bỏ phiếu tra qua tài khoản gắn với staff đó
+     * (Account.role.code == "DIRECTOR").
+     */
+    public List<Long> directorApprovedProposalIds(Long conflictCaseId) {
+        return voteRepo.findByConflictCase_ConflictCaseIdOrderByVotedAtAsc(conflictCaseId).stream()
+            .filter(v -> "APPROVE".equals(toUiDecision(v.getDecision())))
+            .filter(v -> v.getProposal() != null && v.getVoterStaff() != null)
+            .filter(v -> userRepo.findByStaff_StaffIdAndDeletedFalse(v.getVoterStaff().getStaffId())
+                .map(a -> a.getRole() != null && "DIRECTOR".equals(a.getRole().getCode()))
+                .orElse(false))
+            .map(v -> v.getProposal().getProposalId())
+            .distinct()
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * Dữ liệu điền sẵn (prefill) cho phiếu Hiring Request khi RM chốt phương án
+     * "tuyển nhân sự ngoài": lấy từ đơn allocation request MỚI NHẤT của nhân sự bị
+     * xung đột — Dự án, Vị trí, Level, và danh sách Skill yêu cầu. Trả về Map (JSON)
+     * để KHÔNG phải thêm DTO mới. Map rỗng nếu nhân sự không gắn đơn nào.
+     */
+    public Map<String, Object> hiringPrefill(Long caseId) {
+        var c = conflictRepo.findById(caseId)
+            .orElseThrow(() -> new AppException("Không tìm thấy vụ việc xung đột", HttpStatus.NOT_FOUND));
+        Integer staffId = c.getStaff().getStaffId();
+        AllocationRequest req = allocReqRepo.findByRequestedStaff_StaffIdAndDeletedFalse(staffId).stream()
+            .max(Comparator.comparing(AllocationRequest::getCreatedAt,
+                    Comparator.nullsFirst(Comparator.naturalOrder())))
+            .orElse(null);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("affectedStaffName", c.getStaff().getFullName());
+        if (req == null) {
+            return out; // khong co don -> form de trong, RM tu nhap
+        }
+        if (req.getProject() != null) {
+            out.put("projectId", req.getProject().getProjectId());
+            out.put("projectName", req.getProject().getProjectName());
+        }
+        if (req.getJobPosition() != null) {
+            out.put("jobPositionId", req.getJobPosition().getJobPositionId());
+            out.put("jobPositionName", req.getJobPosition().getName());
+        }
+        if (req.getJobLevel() != null) {
+            out.put("jobLevelId", req.getJobLevel().getJobLevelId());
+            out.put("jobLevelName", req.getJobLevel().getName());
+        }
+        List<Integer> skillIds = new ArrayList<>();
+        List<String> skillNames = new ArrayList<>();
+        if (req.getRequiredSkills() != null) {
+            for (SkillSet s : req.getRequiredSkills()) {
+                skillIds.add(s.getSkillsetId());
+                skillNames.add(s.getName());
+            }
+        }
+        out.put("skillIds", skillIds);
+        out.put("skillNames", skillNames);
+        return out;
     }
 
     private ConflictCaseDto toDto(Conflict c) {
@@ -331,21 +402,28 @@ public class ConflictService {
         if (Set.of("CLOSED", "RAISING").contains(c.getStatus()))
             throw new AppException("Vụ việc đã đóng hoặc đã trình lên Director — không chốt Final Decision tại đây.", HttpStatus.CONFLICT);
 
-        String type = req.getResolutionType() == null ? null : req.getResolutionType().trim().toUpperCase();
-        if (!ResolutionPolicy.isValidResolutionType(type))
-            throw new AppException("Loại phương án không hợp lệ để chốt Final Decision.", HttpStatus.BAD_REQUEST);
+        String type = req.getResolutionType() == null ? null : req.getResolutionType().trim();
+        if (type == null || type.isBlank())
+            throw new AppException("Cần chọn hoặc nhập loại phương án để chốt Final Decision.", HttpStatus.BAD_REQUEST);
 
         // Final Decision phải ứng với một phương án ĐÃ ĐƯỢC ĐỀ XUẤT trong vụ việc —
-        // không cho chốt một loại chưa ai đưa ra.
-        boolean proposed = proposalRepo
+        // KHÔNG bắt buộc là Resolution Type chuẩn: cho phép loại TỰ NHẬP (custom, vd
+        // "Tuyển nhân sự ngoài"), miễn là đã có ai đó đề xuất đúng loại đó. Lưu lại
+        // ĐÚNG chuỗi option_type của phương án (giữ nguyên hoa/thường) để FE khớp
+        // nhãn + nhận diện "loại không chuẩn" ⇒ mở khoá đủ hành động.
+        String matched = proposalRepo
             .findByConflictCase_ConflictCaseIdOrderByCreatedAtAsc(caseId).stream()
-            .anyMatch(p -> type.equalsIgnoreCase(p.getOptionType()));
-        if (!proposed)
+            .map(ResolutionProposal::getOptionType)
+            .filter(ot -> ot != null && ot.equalsIgnoreCase(type))
+            .findFirst().orElse(null);
+        if (matched == null)
             throw new AppException("Chưa có phương án nào thuộc loại này được đề xuất để chốt.", HttpStatus.BAD_REQUEST);
 
         Staff me = currentStaffOrNull() != null ? currentStaff() : null;
-        applyFinalDecision(c, type, "NORMAL", me, null);
-        audit("UPDATE", c, null, "{\"finalDecisionType\":\"" + type + "\",\"source\":\"NORMAL\"}");
+        // Ghi chú của RM (nếu có) ghép vào "Nhận định của RM" qua extraNote.
+        String note = req.getNote() != null && !req.getNote().isBlank() ? req.getNote().trim() : null;
+        applyFinalDecision(c, matched, "NORMAL", me, note);
+        audit("UPDATE", c, null, "{\"finalDecisionType\":\"" + matched.replace("\"", "'") + "\",\"source\":\"NORMAL\"}");
         return toDto(c);
     }
 
@@ -449,9 +527,29 @@ public class ConflictService {
                 .projectName(a.getProject().getProjectName())
                 .startDate(a.getStartDate()).endDate(a.getEndDate())
                 .allocationPercent(a.getAllocationPercent())
+                // Số giờ kế hoạch tương ứng với %phân bổ hiện tại trên khoảng ngày của
+                // phân công — để RM mở "Sửa phân bổ" là ô "Số giờ kế hoạch" đã điền sẵn
+                // đúng khối lượng đang gánh (giờ = % × giờ chuẩn/ngày × số ngày công).
+                .plannedHours(plannedHoursOf(a.getAllocationPercent(), a.getStartDate(), a.getEndDate()))
                 .status(a.getStatus())
                 .build()).collect(Collectors.toList());
         return AllocationAnalysisDto.builder().totalAllocation(total).assignments(sums).build();
+    }
+
+    /**
+     * Quy đổi %phân bổ của một phân công trên khoảng [from,to] về SỐ GIỜ kế hoạch:
+     * giờ = (% / 100) × giờ chuẩn mỗi ngày × số ngày công trong khoảng. Là nghịch đảo
+     * của công thức effort dùng khi RM nhập số giờ ở "Sửa phân bổ", nên mở hộp thoại là
+     * ô đã điền sẵn đúng khối lượng hiện tại (làm tròn tới 0.1 giờ cho gọn).
+     */
+    private BigDecimal plannedHoursOf(BigDecimal percent, java.time.LocalDate from, java.time.LocalDate to) {
+        if (percent == null) return null;
+        int days = workingDay.countWorkingDays(from, to);
+        if (days <= 0) return null;
+        return percent
+            .multiply(BigDecimal.valueOf(workingDay.standardHoursPerDay()))
+            .multiply(BigDecimal.valueOf(days))
+            .divide(BigDecimal.valueOf(100), 1, java.math.RoundingMode.HALF_UP);
     }
 
     @Transactional
@@ -495,17 +593,19 @@ public class ConflictService {
             throw new AppException("Conflict đã kết thúc — không thể bầu thêm", HttpStatus.CONFLICT);
         }
         Staff me = currentStaff();
-        if (voteRepo.findByProposal_ProposalIdAndVoterStaff_StaffId(proposalId, me.getStaffId()).isPresent()) {
-            throw new AppException("Bạn đã bầu cho phương án này rồi", HttpStatus.CONFLICT);
-        }
-        Vote v = Vote.builder()
-            .conflictCase(c)
-            .proposal(p)
-            .resolveWay(ensureResolveWay(p.getOptionType()))
-            .voterStaff(me)
-            .decision(toDbDecision(req.getDecision()))
-            .comment(req.getComment())
-            .build();
+        // Ràng buộc DB uq_vote_conflict_voter: mỗi người chỉ được bầu MỘT phương án cho
+        // CẢ vụ việc (không phải một phiếu mỗi phương án). Vẫn tôn trọng ràng buộc "chỉ
+        // một lựa chọn" nhưng cho phép SỬA LỰA CHỌN: nếu người này đã bỏ phiếu trong vụ
+        // việc rồi thì CẬP NHẬT chính phiếu đó (đổi phương án / đổi Duyệt-Từ chối) thay
+        // vì tạo phiếu thứ hai (sẽ vi phạm UNIQUE → 500). Nút "Sửa lựa chọn" ở FE mở lại
+        // hộp thoại bầu để đi vào nhánh cập nhật này.
+        Vote v = voteRepo.findByConflictCase_ConflictCaseIdAndVoterStaff_StaffId(
+                c.getConflictCaseId(), me.getStaffId())
+            .orElseGet(() -> Vote.builder().conflictCase(c).voterStaff(me).build());
+        v.setProposal(p);
+        v.setResolveWay(ensureResolveWay(p.getOptionType()));
+        v.setDecision(toDbDecision(req.getDecision()));
+        v.setComment(req.getComment());
         voteRepo.save(v);
     }
 

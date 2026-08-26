@@ -22,8 +22,8 @@ import com.g105.prms_backend.model.dto.allocationrequest.RaiseConflictReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RejectAllocationReq;
 import com.g105.prms_backend.model.dto.allocationrequest.RmAllocationGroupDto;
 import com.g105.prms_backend.model.dto.allocationrequest.UpdateAllocationRequestReq;
-import com.g105.prms_backend.model.entity.AllocationRequest;
 import com.g105.prms_backend.model.entity.Allocation;
+import com.g105.prms_backend.model.entity.AllocationRequest;
 import com.g105.prms_backend.model.entity.Department;
 import com.g105.prms_backend.model.entity.JobLevel;
 import com.g105.prms_backend.model.entity.JobPosition;
@@ -360,8 +360,16 @@ public class AllocationRequestService {
         // để TL hiểu VÌ SAO không chọn được thay vì thấy họ biến mất. BE vẫn re-validate
         // ở confirm/change (assertEligible) nên không thể lách. Sắp người ĐỦ ĐIỀU KIỆN
         // và còn công suất lên đầu cho dễ chọn.
-        return staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
+        // PM cũng có thể giao việc thẳng cho TL: TL được quyền tự đề cử bản thân vào
+        // yêu cầu này (không chỉ chọn nhân viên STAFF trong team) — thêm chính TL vào
+        // danh sách ứng viên, dùng chung mọi luật khớp yêu cầu (vị trí/kỹ năng/
+        // cấp bậc) và tải công suất như một ứng viên bình thường (sắp xếp lại bên dưới).
+        List<CandidateWorkloadDto> result = new ArrayList<>();
+        result.add(workloadOf(tl, ar, true));
+        result.addAll(staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
                 .map(s -> workloadOf(s, ar))
+                .toList());
+        return result.stream()
                 .sorted(java.util.Comparator
                         .comparing(CandidateWorkloadDto::isEligible).reversed()
                         .thenComparing(CandidateWorkloadDto::isAvailable, java.util.Comparator.reverseOrder()))
@@ -505,67 +513,40 @@ public class AllocationRequestService {
      * cầu khác cùng dự án, và còn đủ công suất trong khoảng thời gian của yêu cầu.
      */
     private Staff resolveCandidate(AllocationRequest ar, Staff tl, Integer candidateStaffId) {
-        // Ứng viên phải là nhân sự role STAFF thuộc team TL (loại TL & role khác).
-        boolean valid = staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
-                .anyMatch(s -> s.getStaffId().equals(candidateStaffId));
-        if (!valid) {
-            throw new AppException("Ứng viên phải là nhân viên (role STAFF) thuộc team bạn phụ trách",
-                    HttpStatus.FORBIDDEN);
+        // PM cũng có thể giao việc thẳng cho TL: nếu ứng viên chính là TL đang xử lý
+        // yêu cầu này thì cho tự đề cử bản thân, KHÔNG cần nằm trong danh sách nhân
+        // viên role STAFF của team. Mọi ràng buộc khác (vị trí/kỹ năng/cấp bậc, trùng
+        // phân bổ, công suất...) vẫn áp dụng y hệt như với một ứng viên STAFF.
+        Staff candidate;
+        if (candidateStaffId != null && candidateStaffId.equals(tl.getStaffId())) {
+            candidate = tl;
+        } else {
+            // Ứng viên phải là nhân sự role STAFF thuộc team TL (loại TL & role khác).
+            boolean valid = staffRepo.findStaffCandidatesByTeamLead(tl.getStaffId()).stream()
+                    .anyMatch(s -> s.getStaffId().equals(candidateStaffId));
+            if (!valid) {
+                throw new AppException(
+                        "Ứng viên phải là nhân viên (role STAFF) thuộc team bạn phụ trách, hoặc chính bạn (Team Lead)",
+                        HttpStatus.FORBIDDEN);
+            }
+            candidate = staffRepo.findById(candidateStaffId)
+                    .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
         }
-        Staff candidate = staffRepo.findById(candidateStaffId)
-                .orElseThrow(() -> new AppException("Không tìm thấy nhân sự ứng viên", HttpStatus.NOT_FOUND));
 
         // Ràng buộc CỨNG theo yêu cầu: đúng Vị trí, đủ Kỹ năng, và Level đạt tối thiểu.
         assertEligible(candidate, ar);
 
-        // Chặn double-booking trong CÙNG dự án — nhưng chỉ khi KHOẢNG THỜI GIAN GIAO
-        // NHAU. Luật cũ chặn theo trạng thái yêu cầu (REVIEWED/ALLOCATED/FULFILLED)
-        // mà bỏ qua thời gian, nên một người từng làm xong việc hồi tháng 4 sẽ bị cấm
-        // nhận việc mới của chính dự án đó mãi mãi: trạng thái yêu cầu là dấu mốc vòng
-        // đời, nó ở lại ALLOCATED vĩnh viễn kể cả khi công việc đã hoàn thành và công
-        // suất đã được trả lại. Thứ thật sự giữ chỗ là dòng allocation, và dòng đó có
-        // trạng thái riêng (CONFIRMED/ACTIVE -> COMPLETED).
+        // Trùng phân bổ trong CÙNG dự án (yêu cầu khác đang chờ RM duyệt, hoặc
+        // allocation đang hiệu lực, trùng khoảng thời gian) KHÔNG còn bị chặn cứng
+        // (đổi hành vi theo yêu cầu nghiệp vụ 2026-08): khi chỉ một nhân sự đủ điều
+        // kiện mà dự án cần thêm, TL vẫn gửi được người đó lên RM. Nếu tổng effort
+        // vượt trần thì acceptCandidate() → revaluateOverAllocation() tự sinh xung
+        // đột over-allocation cho PM/TL/RM (và Director nếu escalate) xử lý. Cảnh báo
+        // được caller lấy qua capacityWarning()/workloadOf() và ghi vào reviewNote;
+        // FE buộc TL tick "Chấp nhận xung đột" trước khi gửi (available=false).
         //
-        // Hai chốt tách rời vì hai nguồn giữ chỗ khác bản chất:
-        //   (1) yêu cầu khác đang chờ PM duyệt — chưa sinh allocation nên phép kiểm
-        //       tra theo allocation không nhìn thấy;
-        //   (2) allocation đang hiệu lực — đúng luật mà bước PM duyệt áp dụng, kiểm
-        //       ngay ở đây để TL không gửi lên một người mà PM chắc chắn không duyệt được.
-        AllocationRequest pending = reqRepo
-                .findByProject_ProjectIdAndDeletedFalseOrderByCreatedAtDesc(ar.getProject().getProjectId())
-                .stream()
-                .filter(o -> !o.getId().equals(ar.getId()))
-                .filter(o -> "REVIEWED".equals(up(o.getStatus())))
-                .filter(o -> o.getRequestedStaff() != null
-                        && o.getRequestedStaff().getStaffId().equals(candidate.getStaffId()))
-                .filter(o -> overlaps(o.getStartDate(), o.getEndDate(), ar.getStartDate(), ar.getEndDate()))
-                .findFirst().orElse(null);
-        if (pending != null) {
-            throw new AppException(
-                    candidate.getFullName() + " đang chờ PM duyệt ở yêu cầu #" + pending.getId()
-                            + " của dự án này (" + pending.getStartDate() + " → " + pending.getEndDate()
-                            + "), trùng thời gian với yêu cầu bạn đang xử lý. "
-                            + "Hãy chọn người khác, hoặc đợi PM quyết định yêu cầu kia.",
-                    HttpStatus.CONFLICT);
-        }
-
-        Allocation clash = activeAllocationsOf(candidate.getStaffId()).stream()
-                .filter(a -> a.getProject() != null
-                        && a.getProject().getProjectId().equals(ar.getProject().getProjectId()))
-                .filter(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()))
-                .findFirst().orElse(null);
-        if (clash != null) {
-            throw new AppException(
-                    candidate.getFullName() + " đã có phân bổ đang hiệu lực trong dự án này ("
-                            + clash.getStartDate() + " → " + clash.getEndDate()
-                            + "), trùng thời gian với yêu cầu bạn đang xử lý. "
-                            + "Hãy chọn người khác, hoặc đổi khoảng thời gian của yêu cầu.",
-                    HttpStatus.CONFLICT);
-        }
-
-        // KHÔNG chặn vượt trần công suất ở đây nữa — chỉ hard block duy nhất còn lại
-        // là trùng phân bổ trong cùng dự án (kiểm ở approve()). Cảnh báo công suất do
-        // caller lấy qua capacityWarning() và ghi vào reviewNote.
+        // Ràng buộc CỨNG duy nhất còn lại là Vị trí/Kỹ năng/Cấp bậc (assertEligible ở
+        // trên) và luật "một task một người" (kiểm ở acceptCandidate).
         return candidate;
     }
 
@@ -599,16 +580,12 @@ public class AllocationRequestService {
             throw new AppException("Yêu cầu chưa có ứng viên do TL đề xuất", HttpStatus.CONFLICT);
         }
 
-        // Chặn phân bổ trùng: cùng nhân sự + cùng dự án + trùng khoảng thời gian.
-        boolean duplicated = activeAllocationsOf(candidate.getStaffId()).stream()
-                .filter(a -> a.getProject() != null
-                        && a.getProject().getProjectId().equals(ar.getProject().getProjectId()))
-                .anyMatch(a -> overlaps(a.getStartDate(), a.getEndDate(), ar.getStartDate(), ar.getEndDate()));
-        if (duplicated) {
-            throw new AppException(
-                    candidate.getFullName() + " đã có phân bổ trùng thời gian trong dự án này.",
-                    HttpStatus.CONFLICT);
-        }
+        // KHÔNG còn chặn phân bổ trùng trong cùng dự án (đổi hành vi 2026-08, đồng bộ
+        // với resolveCandidate): khi chỉ một nhân sự đủ điều kiện mà dự án cần thêm,
+        // RM vẫn nhận được ứng viên TL gửi. Dòng allocation thứ hai được sinh bên dưới
+        // và revaluateOverAllocation() sẽ tự mở xung đột over-allocation nếu tổng
+        // effort vượt trần — đúng luồng PM/TL/RM/Director xử lý xung đột. Nếu chỉ nới
+        // ở bước TL gửi mà vẫn chặn ở đây thì yêu cầu kẹt cứng ở REVIEWED.
 
         // KHÔNG chặn vượt trần công suất nữa: nếu TL đã cố ý chọn người quá tải thì
         // PM vẫn duyệt được, và conflict over-allocation sẽ được sinh ngay bên dưới.
@@ -1094,6 +1071,10 @@ public class AllocationRequestService {
      * mới là căn cứ ra quyết định.
      */
     private CandidateWorkloadDto workloadOf(Staff s, AllocationRequest ar) {
+        return workloadOf(s, ar, false);
+    }
+
+    private CandidateWorkloadDto workloadOf(Staff s, AllocationRequest ar, boolean isTeamLeadSelf) {
         EffortCalculationService.CapacityCheck cap = effortCalc.checkCapacity(
                 s.getStaffId(), ar.getStartDate(), ar.getEndDate(), ar.getEffortPercent());
 
@@ -1147,14 +1128,16 @@ public class AllocationRequestService {
                     .build());
         }
 
-        // Hai mức khác nhau về BẢN CHẤT, trước đây bị gộp làm một:
-        //  - HARD: trùng phân bổ trong chính dự án này → PM duyệt sẽ bị chặn bởi
-        //    kiểm tra trùng phân bổ, nên chọn cũng vô ích ⇒ khoá hẳn.
-        //  - SOFT: đỉnh tải vượt trần ⇒ VẪN cho chọn, chỉ cảnh báo là sẽ sinh xung đột
-        //    over-allocation (GBR-01) để RM/Director xử lý.
+        // Cả hai mức nay đều là cảnh báo MỀM (đổi hành vi 2026-08): available=false để
+        // FE buộc TL tick "Chấp nhận xung đột" trước khi gửi, nhưng KHÔNG còn hardBlocked
+        // — TL vẫn gửi được, RM vẫn nhận được, xung đột over-allocation (nếu vượt trần)
+        // do hệ thống tự sinh cho RM/Director xử lý (GBR-01).
+        //  - trùng phân bổ trong chính dự án này (same-project overlap);
+        //  - đỉnh tải vượt trần (over-capacity).
         String block = null;
         if (sameProjectOverlap) {
-            block = "Đã có phân bổ / yêu cầu đang chờ duyệt trùng thời gian trong chính dự án này";
+            block = "Đã có phân bổ / yêu cầu đang chờ duyệt trùng thời gian trong chính dự án này "
+                    + "— vẫn gửi được, nhưng sẽ tạo xung đột phân bổ cần RM/Director xử lý";
         } else if (cap.overCapacity()) {
             block = "Đang dùng " + strip(display(cap.peakPercent())) + "%, cộng "
                     + strip(display(cap.requestPercent())) + "% sẽ vượt "
@@ -1194,7 +1177,10 @@ public class AllocationRequestService {
         String eligibilityReason = eligibilityError(s, ar);
 
         return CandidateWorkloadDto.builder()
-                .hardBlocked(sameProjectOverlap)
+                // Không còn khoá cứng theo same-project overlap (đổi hành vi 2026-08):
+                // đây chỉ còn là cảnh báo mềm, TL vẫn chọn/gửi được sau khi xác nhận.
+                .hardBlocked(false)
+                .isTeamLeadSelf(isTeamLeadSelf)
                 .staffId(s.getStaffId())
                 .fullName(s.getFullName())
                 .employeeCode(s.getEmployeeCode())
