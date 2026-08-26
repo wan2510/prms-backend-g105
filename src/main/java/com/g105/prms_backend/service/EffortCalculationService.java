@@ -530,9 +530,14 @@ public class EffortCalculationService {
     /**
      * Kiểm tra việc nhận thêm một phần công suất có làm nhân sự vượt trần không.
      *
-     * <p>Dùng ở bước Team Lead chọn ứng viên và bước Project Manager duyệt. Tại thời
-     * điểm đó dự án chưa có task nào nên đỉnh tải hiện tại có thể bằng 0; phần trăm
-     * đang được hỏi vì thế phải được cộng thêm vào thì phép kiểm tra mới có nghĩa.
+     * <p>Dùng ở bước Team Lead chọn ứng viên và bước Project Manager duyệt. Đỉnh tải
+     * hiện tại phải tính CẢ mức GIỮ CHỖ (phân bổ đã duyệt, dù dự án chưa có task) lẫn
+     * khối lượng TASK đã lập kế hoạch — lấy giá trị LỚN HƠN, đúng như
+     * {@link #peakForConflictFromToday} dùng khi phát hiện xung đột. Trước đây chỉ lấy
+     * {@code peakUtilization} (task) nên một nhân sự đã bị phân bổ 75% ở dự án khác
+     * (chưa gắn task) vẫn hiện "đang dùng 0%", khiến bảng ứng viên báo "còn đủ công
+     * suất" sai và bỏ sót xung đột quá tải. Đỉnh tính theo ĐỈNH THEO NGÀY trong khoảng
+     * [from,to] nên phần trăm đang xin (áp trên cùng những ngày đó) cộng thêm là hợp lệ.
      *
      * @param staffId         nhân sự đang xét
      * @param from            đầu khoảng của yêu cầu
@@ -542,7 +547,9 @@ public class EffortCalculationService {
      */
     public CapacityCheck checkCapacity(Integer staffId, LocalDate from, LocalDate to,
                                        BigDecimal additionalPercent) {
-        BigDecimal peak = peakUtilization(staffId, from, to);
+        BigDecimal reservation = peakReservation(staffId, from, to);
+        BigDecimal planned = peakUtilization(staffId, from, to);
+        BigDecimal peak = reservation.compareTo(planned) >= 0 ? reservation : planned;
         BigDecimal add = additionalPercent != null ? additionalPercent : BigDecimal.ZERO;
         BigDecimal total = peak.add(add);
         BigDecimal remaining = FULL_CAPACITY.subtract(peak);

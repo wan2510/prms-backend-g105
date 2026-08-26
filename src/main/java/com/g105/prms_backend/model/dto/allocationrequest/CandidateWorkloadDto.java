@@ -8,7 +8,7 @@ import lombok.Builder;
 import lombok.Data;
 
 /**
- * SCR-48 — Tải công việc của một ứng viên TRONG ĐÚNG khoảng thời gian của yêu cầu
+ * Tải công việc của một ứng viên TRONG ĐÚNG khoảng thời gian của yêu cầu
  * nguồn lực đang xét. Dùng cho cả TL (lúc chọn người gửi PM) và PM (lúc duyệt),
  * để người có thẩm quyền nhìn thấy ngay nhân sự đang bận ở dự án nào, bao nhiêu %,
  * từ ngày nào đến ngày nào — thay vì chỉ nhận thông báo lỗi khi đã vượt trần.
@@ -30,6 +30,8 @@ public class CandidateWorkloadDto {
 
     private Integer staffId;
     private String fullName;
+
+    private boolean isTeamLeadSelf;
     /**
      * Mã nhân viên — cần thiết vì hai người CÙNG TÊN là chuyện bình thường, và khi
      * đó danh sách chọn hiện hai dòng chữ y hệt nhau, Department Lead không có cách

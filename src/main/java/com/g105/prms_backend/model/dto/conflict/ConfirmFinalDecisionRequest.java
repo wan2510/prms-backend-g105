@@ -21,4 +21,10 @@ public class ConfirmFinalDecisionRequest {
      */
     @NotBlank(message = "Cần chọn loại phương án để chốt Final Decision")
     private String resolutionType;
+
+    /**
+     * Ghi chú (tuỳ chọn) của RM cho quyết định chốt phương án cuối — được ghép vào
+     * "Nhận định của RM" để mọi role liên quan thấy lý do/hướng dẫn thực thi.
+     */
+    private String note;
 }

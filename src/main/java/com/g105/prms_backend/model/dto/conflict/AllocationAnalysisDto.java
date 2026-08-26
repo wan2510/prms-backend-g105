@@ -30,5 +30,11 @@ import java.util.List;
          * phân công nào thực sự đang chiếm tải.
          */
         BigDecimal allocationPercent; String status;
+        /**
+         * plannedHours: số giờ kế hoạch tương ứng với allocationPercent trên khoảng
+         * [startDate, endDate] — dùng để điền sẵn ô "Số giờ kế hoạch" khi RM mở hộp
+         * thoại "Sửa phân bổ", giúp chỉnh từ khối lượng hiện tại thay vì nhập lại.
+         */
+        BigDecimal plannedHours;
     }
 }

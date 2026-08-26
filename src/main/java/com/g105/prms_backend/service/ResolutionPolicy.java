@@ -38,9 +38,12 @@ public final class ResolutionPolicy {
         NONE
     }
 
-    /** Các Resolution Type hợp lệ để chốt làm Final Decision (chỉ các type đã có). */
+    /** Các Resolution Type hợp lệ để chốt làm Final Decision.
+     *  OTHER = phương án TỰ NHẬP (text tự do, vd "tuyển nhân sự ngoài"): khi đã chốt
+     *  loại này thì RM được MỞ KHOÁ toàn bộ hành động thực thi (Sửa phân bổ / Thay
+     *  người / Tạo yêu cầu tuyển dụng) thay vì bị bó vào đúng một hành động. */
     public static final Set<String> VALID_RESOLUTION_TYPES = Set.of(
-            "REBALANCE_ALLOCATION", "ADJUST_TIMELINE", "SUBSTITUTE_STAFF", "INITIATE_TRAINING");
+            "REBALANCE_ALLOCATION", "ADJUST_TIMELINE", "SUBSTITUTE_STAFF", "INITIATE_TRAINING", "OTHER");
 
     public static boolean isValidResolutionType(String type) {
         return type != null && VALID_RESOLUTION_TYPES.contains(type.trim().toUpperCase());
