@@ -1,6 +1,7 @@
 package com.g105.prms_backend.controller;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -51,14 +52,20 @@ public class EffortPreviewController {
         if (to.isBefore(from)) {
             throw new AppException("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu", HttpStatus.BAD_REQUEST);
         }
+        BigDecimal std = effortCalc.standardHoursPerDay();
         BigDecimal capacity = effortCalc.maxPlannedHours(from, to);
         BigDecimal percent = effortCalc.forDisplay(effortCalc.effortPercentOf(plannedHours, from, to));
+        // Số ngày công = trần giờ / số giờ chuẩn (std có thể lẻ, vd 8.5). Suy ra bằng
+        // phép chia BigDecimal rồi làm tròn, thay cho phép chia nguyên trước đây.
+        int workingDays = std.signum() > 0
+                ? capacity.divide(std, 0, RoundingMode.HALF_UP).intValue()
+                : 0;
         // Trả cả trường hợp vượt trần thay vì ném lỗi: form cần hiện cảnh báo ngay
         // trong lúc gõ chứ không phải chỉ khi bấm lưu.
         return new EffortPreviewDto(
                 from, to,
-                capacity.intValue() / effortCalc.standardHoursPerDay(),
-                effortCalc.standardHoursPerDay(),
+                workingDays,
+                std,
                 capacity,
                 plannedHours,
                 percent,

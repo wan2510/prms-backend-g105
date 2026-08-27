@@ -148,8 +148,9 @@ public class EffortCalculationService {
         return BigDecimal.valueOf(settings.overAllocationThresholdPercent());
     }
 
-    /** Số giờ chuẩn một ngày công — để tầng hiển thị nói đúng mẫu số đang dùng. */
-    public int standardHoursPerDay() {
+    /** Số giờ chuẩn một ngày công — để tầng hiển thị nói đúng mẫu số đang dùng.
+     *  BigDecimal để giữ được giá trị lẻ (vd 8.5, 8.75). */
+    public BigDecimal standardHoursPerDay() {
         return workingDays.standardHoursPerDay();
     }
 
@@ -172,7 +173,7 @@ public class EffortCalculationService {
         if (b == 0) {
             return BigDecimal.ZERO;
         }
-        BigDecimal denominator = BigDecimal.valueOf((long) b * workingDays.standardHoursPerDay());
+        BigDecimal denominator = BigDecimal.valueOf(b).multiply(workingDays.standardHoursPerDay());
         return plannedHours.multiply(HUNDRED).divide(denominator, SCALE, RoundingMode.HALF_UP);
     }
 
@@ -188,7 +189,7 @@ public class EffortCalculationService {
      */
     public BigDecimal maxPlannedHours(LocalDate from, LocalDate to) {
         int b = workingDays.countWorkingDays(from, to);
-        return BigDecimal.valueOf((long) b * workingDays.standardHoursPerDay());
+        return BigDecimal.valueOf(b).multiply(workingDays.standardHoursPerDay());
     }
 
     /**
@@ -266,7 +267,7 @@ public class EffortCalculationService {
             // Lịch làm việc cả tuần nên mọi ngày trong khoảng đều là ngày công.
             throw new AppException(
                     "Khoảng " + from + " → " + to + " chỉ có " + days + " ngày công ("
-                            + workingDays.standardHoursPerDay() + " giờ/ngày, tính cả tuần), "
+                            + workingDays.standardHoursPerDay().stripTrailingZeros().toPlainString() + " giờ/ngày), "
                             + "tức tối đa " + capacity.stripTrailingZeros().toPlainString()
                             + " giờ là đã 100%. Bạn đang nhập "
                             + plannedHours.stripTrailingZeros().toPlainString() + " giờ, tương đương "
@@ -530,14 +531,9 @@ public class EffortCalculationService {
     /**
      * Kiểm tra việc nhận thêm một phần công suất có làm nhân sự vượt trần không.
      *
-     * <p>Dùng ở bước Team Lead chọn ứng viên và bước Project Manager duyệt. Đỉnh tải
-     * hiện tại phải tính CẢ mức GIỮ CHỖ (phân bổ đã duyệt, dù dự án chưa có task) lẫn
-     * khối lượng TASK đã lập kế hoạch — lấy giá trị LỚN HƠN, đúng như
-     * {@link #peakForConflictFromToday} dùng khi phát hiện xung đột. Trước đây chỉ lấy
-     * {@code peakUtilization} (task) nên một nhân sự đã bị phân bổ 75% ở dự án khác
-     * (chưa gắn task) vẫn hiện "đang dùng 0%", khiến bảng ứng viên báo "còn đủ công
-     * suất" sai và bỏ sót xung đột quá tải. Đỉnh tính theo ĐỈNH THEO NGÀY trong khoảng
-     * [from,to] nên phần trăm đang xin (áp trên cùng những ngày đó) cộng thêm là hợp lệ.
+     * <p>Dùng ở bước Team Lead chọn ứng viên và bước Project Manager duyệt. Tại thời
+     * điểm đó dự án chưa có task nào nên đỉnh tải hiện tại có thể bằng 0; phần trăm
+     * đang được hỏi vì thế phải được cộng thêm vào thì phép kiểm tra mới có nghĩa.
      *
      * @param staffId         nhân sự đang xét
      * @param from            đầu khoảng của yêu cầu
@@ -547,9 +543,7 @@ public class EffortCalculationService {
      */
     public CapacityCheck checkCapacity(Integer staffId, LocalDate from, LocalDate to,
                                        BigDecimal additionalPercent) {
-        BigDecimal reservation = peakReservation(staffId, from, to);
-        BigDecimal planned = peakUtilization(staffId, from, to);
-        BigDecimal peak = reservation.compareTo(planned) >= 0 ? reservation : planned;
+        BigDecimal peak = peakUtilization(staffId, from, to);
         BigDecimal add = additionalPercent != null ? additionalPercent : BigDecimal.ZERO;
         BigDecimal total = peak.add(add);
         BigDecimal remaining = FULL_CAPACITY.subtract(peak);

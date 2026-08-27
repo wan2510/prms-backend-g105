@@ -1,5 +1,7 @@
 package com.g105.prms_backend.model.dto.admin;
 
+import java.math.BigDecimal;
+
 /**
  * Ba tham số quyết định mọi con số phần trăm trong hệ thống, ở dạng ĐANG HIỆU LỰC.
  *
@@ -20,10 +22,10 @@ package com.g105.prms_backend.model.dto.admin;
  * @param fromDatabase             true khi ADMIN đã lưu cấu hình riêng xuống DB
  */
 public record EffortSettingsDto(
-        int standardHoursPerDay,
+        BigDecimal standardHoursPerDay,
         int overAllocationThreshold,
         int planningHorizonDays,
-        int defaultStandardHours,
+        BigDecimal defaultStandardHours,
         int defaultThreshold,
         int defaultHorizonDays,
         boolean fromDatabase) {

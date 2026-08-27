@@ -1,5 +1,9 @@
 package com.g105.prms_backend.model.dto.admin;
 
+import java.math.BigDecimal;
+
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -25,9 +29,9 @@ public class SaveEffortSettingsRequest {
      * thể đẩy hàng loạt nhân sự sang trạng thái quá tải ngay lập tức.
      */
     @NotNull(message = "Số giờ chuẩn một ngày công là bắt buộc")
-    @Min(value = 1, message = "Số giờ chuẩn phải từ 1 trở lên")
-    @Max(value = 24, message = "Số giờ chuẩn không vượt quá 24")
-    private Integer standardHoursPerDay;
+    @DecimalMin(value = "1", message = "Số giờ chuẩn phải từ 1 trở lên")
+    @DecimalMax(value = "24", message = "Số giờ chuẩn không vượt quá 24")
+    private BigDecimal standardHoursPerDay;
 
     /**
      * Ngưỡng coi là quá tải. Cho phép vượt 100 vì một số nơi chấp nhận mức chịu tải

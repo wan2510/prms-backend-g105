@@ -1,5 +1,6 @@
 package com.g105.prms_backend.model.entity;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 import jakarta.persistence.Column;
@@ -86,8 +87,9 @@ public class SystemConfig {
      * công thức effort = giờ kế hoạch / (số ngày công × số giờ chuẩn) × 100.
      * Doanh nghiệp làm 7 giờ/ngày hay 6 giờ/ngày chỉ cần đổi ở đây.
      */
-    @Column(name = "standard_hours_per_day")
-    private Integer standardHoursPerDay;
+    // DECIMAL để cho phép số giờ chuẩn lẻ (vd 8.5, 8.75 giờ/ngày công).
+    @Column(name = "standard_hours_per_day", precision = 5, scale = 2)
+    private BigDecimal standardHoursPerDay;
 
     /** Ngưỡng coi là quá tải, đơn vị phần trăm mỗi ngày công. */
     @Column(name = "over_allocation_threshold")

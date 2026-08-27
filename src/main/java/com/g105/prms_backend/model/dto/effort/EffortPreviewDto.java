@@ -28,7 +28,7 @@ public record EffortPreviewDto(
         LocalDate fromDate,
         LocalDate toDate,
         int workingDays,
-        int standardHoursPerDay,
+        BigDecimal standardHoursPerDay,
         BigDecimal maxPlannedHours,
         BigDecimal plannedHours,
         BigDecimal effortPercent,

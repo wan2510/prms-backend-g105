@@ -547,7 +547,7 @@ public class ConflictService {
         int days = workingDay.countWorkingDays(from, to);
         if (days <= 0) return null;
         return percent
-            .multiply(BigDecimal.valueOf(workingDay.standardHoursPerDay()))
+            .multiply(workingDay.standardHoursPerDay())
             .multiply(BigDecimal.valueOf(days))
             .divide(BigDecimal.valueOf(100), 1, java.math.RoundingMode.HALF_UP);
     }

@@ -1,5 +1,6 @@
 package com.g105.prms_backend.service;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -40,7 +41,7 @@ public class EffortSettingsService {
     private final SystemConfigRepository repo;
 
     @Value("${effort.standard-hours-per-day:8}")
-    private int defaultStandardHours;
+    private BigDecimal defaultStandardHours;
 
     @Value("${conflict.over-allocation-threshold:100}")
     private int defaultThreshold;
@@ -51,7 +52,7 @@ public class EffortSettingsService {
     /** Ảnh chụp cấu hình đang hiệu lực; null nghĩa là chưa nạp lần nào. */
     private volatile Snapshot cache;
 
-    private record Snapshot(int standardHours, int threshold, int horizonDays, boolean fromDatabase) {}
+    private record Snapshot(BigDecimal standardHours, int threshold, int horizonDays, boolean fromDatabase) {}
 
     private Snapshot snapshot() {
         Snapshot s = cache;
@@ -66,18 +67,19 @@ public class EffortSettingsService {
         SystemConfig cfg = repo.findTopByOrderByConfigIdAsc().orElse(null);
         // Từng cột được xét riêng: ADMIN có thể mới chỉ đặt số giờ chuẩn mà chưa
         // đụng tới hai tham số kia, phần chưa đặt vẫn phải lùi về mặc định.
-        Integer hours = cfg != null ? cfg.getStandardHoursPerDay() : null;
+        BigDecimal hours = cfg != null ? cfg.getStandardHoursPerDay() : null;
         Integer threshold = cfg != null ? cfg.getOverAllocationThreshold() : null;
         Integer horizon = cfg != null ? cfg.getPlanningHorizonDays() : null;
         return new Snapshot(
-                hours != null && hours > 0 ? hours : defaultStandardHours,
+                hours != null && hours.signum() > 0 ? hours : defaultStandardHours,
                 threshold != null && threshold > 0 ? threshold : defaultThreshold,
                 horizon != null && horizon > 0 ? horizon : defaultHorizonDays,
                 hours != null || threshold != null || horizon != null);
     }
 
-    /** Số giờ làm việc tiêu chuẩn của một ngày công — mẫu số của công thức effort. */
-    public int standardHoursPerDay() {
+    /** Số giờ làm việc tiêu chuẩn của một ngày công — mẫu số của công thức effort.
+     *  BigDecimal để cho phép giá trị lẻ (vd 8.5, 8.75). */
+    public BigDecimal standardHoursPerDay() {
         return snapshot().standardHours();
     }
 

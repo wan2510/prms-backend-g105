@@ -1,5 +1,7 @@
 package com.g105.prms_backend.service;
 
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
@@ -11,9 +13,11 @@ import com.g105.prms_backend.exception.AppException;
 /**
  * Nguồn duy nhất định nghĩa "ngày công" của toàn hệ thống.
  *
- * <p>Ngày công = CẢ TUẦN (thứ Hai đến Chủ Nhật). Trước đây chỉ tính T2–T6; nay dự án
- * làm việc cả Thứ Bảy và Chủ Nhật nên mọi ngày đều là ngày công. Mọi phép tính effort
- * đều đi qua đây, nên khi cần đổi quy tắc chỉ phải sửa đúng một chỗ.
+ * <p>Ngày công = Thứ Hai đến Thứ Bảy; CHỦ NHẬT là ngày nghỉ nên KHÔNG tính vào ngày
+ * công. Điều này khớp với việc date-picker chặn không cho chọn Chủ Nhật khi tạo yêu
+ * cầu/phân bổ: một khoảng có Chủ Nhật sẽ được chia cho ít ngày công hơn, nên %effort
+ * mỗi ngày cao hơn (đúng thực tế). Mọi phép tính effort đều đi qua đây, nên khi cần
+ * đổi quy tắc chỉ phải sửa đúng một chỗ.
  *
  * <p><b>Giới hạn đã biết:</b> lớp này CHƯA trừ ngày nghỉ lễ. Hệ thống hiện không lưu
  * lịch nghỉ ở bất kỳ đâu, và việc bổ sung sẽ phải thêm bảng mới vào cơ sở dữ liệu —
@@ -47,7 +51,7 @@ public class WorkingDayService {
      * phải thông số kỹ thuật: nơi làm 8 giờ, nơi làm 7 giờ rưỡi, và giá trị đó phải
      * đổi được mà không cần sửa mã rồi triển khai lại.
      */
-    public int standardHoursPerDay() {
+    public BigDecimal standardHoursPerDay() {
         return settings.standardHoursPerDay();
     }
 
@@ -64,8 +68,8 @@ public class WorkingDayService {
      * @param date ngày cần kiểm tra; null được coi là không phải ngày công
      */
     public boolean isWorkingDay(LocalDate date) {
-        // Cả tuần đều là ngày công (kể cả T7/CN).
-        return date != null;
+        // Chủ Nhật là ngày nghỉ → KHÔNG phải ngày công. Các ngày còn lại (T2–T7) là ngày công.
+        return date != null && date.getDayOfWeek() != DayOfWeek.SUNDAY;
     }
 
     /**
@@ -88,8 +92,16 @@ public class WorkingDayService {
                             + "hãy kiểm tra lại ngày bắt đầu và ngày kết thúc.",
                     HttpStatus.BAD_REQUEST);
         }
-        // Lịch làm việc cả tuần → mọi ngày trong khoảng đóng [from, to] đều là ngày công.
-        return (int) (span + 1);
+        // Chủ Nhật nghỉ → trừ số ngày Chủ Nhật ra khỏi tổng số ngày trong khoảng [from,to].
+        // Cách tính: tổng ngày - số Chủ Nhật (khớp với việc date-picker chặn không cho chọn CN).
+        long total = span + 1;
+        // fromDow: T2=1..T7=6, CN=0 (đưa Chủ Nhật về 0 để tính khoảng cách tới CN đầu tiên).
+        int fromDow = from.getDayOfWeek().getValue() % 7;
+        long daysToFirstSunday = (7 - fromDow) % 7;      // số ngày từ 'from' tới Chủ Nhật đầu tiên
+        long sundays = daysToFirstSunday >= total
+                ? 0
+                : 1 + (total - daysToFirstSunday - 1) / 7;
+        return (int) (total - sundays);
     }
 
     /** Khoảng [from, to] có chứa ít nhất một ngày công không. */
